@@ -6,9 +6,9 @@
 //!
 //! **For usual console pictures this is slower than the processor.** The way to
 //! the graphics card and back takes longer than the search itself. On the
-//! computer used for measurements both were about equal at 512x512 pixels, and
-//! only much larger pictures gained clearly. [`Policy::Auto`] uses the graphics
-//! card from 512x512 pixels on. The README contains the numbers.
+//! computer used for measurements both were about equal at 400x300 pixels, and
+//! at 512x512 the gain was still small. [`Policy::Auto`] uses the graphics card
+//! from 512x512 pixels on. The README contains the numbers.
 //!
 //! Only the search for moved picture parts runs on the graphics card. The
 //! packets are the same as without it, and the decoder does not use it.

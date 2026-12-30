@@ -97,45 +97,44 @@ so the level also decides the cost of decoding.
 
 | Level | Reference pictures | Method | Encoder memory | Decoder memory |
 |---|---|---|---|---|
-| `Fast` | 1 | one context table | 1.3 MB | 1.0 MB |
-| `Default` | 4 | three context tables | 3.1 MB | 2.8 MB |
-| `Max` | 16 | four context tables, mixed | 4.5 MB | 4.2 MB |
+| `Fast` | 1 | one context table | 1.5 MB | 1.0 MB |
+| `Default` | 4 | three context tables | 3.3 MB | 2.8 MB |
+| `Max` | 16 | four context tables, mixed | 4.7 MB | 4.2 MB |
 
 Memory is for 240x160 pixels and typical pictures. For pictures that compress badly
 the encoder needs some 100 KB more.
 
 ## Measurements
 
-All times are for one core of a Ryzen 7 8845HS under Linux.
+All times are for one core of a Ryzen 7 8845HS under Linux. The same measurement can
+differ by up to 20 % between two days, so compare only times from the same table.
 
 ### Comparison with other codecs
 
 One recording: a 5 minute clip of a GBA action adventure game, 240x160 pixels,
 17919 frames, 59.73 frames per second, a keyframe every 120 frames. Times are in
-ms per frame, compiled for `x86-64-v3`. All codecs ran in the same test program,
-RetroCodec as the prototype of this crate. It writes the same picture data, but
-without the checksum in packets for unchanged pictures. The sizes are those of the
-crate.
+ms per frame and averages of two passes over the whole recording. RetroCodec was
+compiled for `x86-64-v3`. All codecs were measured one after the other in the same way.
 
 | Codec | Lossless | Bytes per frame | Encode | Decode |
 |---|---|---|---|---|
-| RetroCodec Max | yes | 144 | 0.39 | 0.27 |
-| RetroCodec Default | yes | 179 | 0.17 | 0.11 |
-| RetroCodec Fast | yes | 218 | 0.12 | 0.07 |
-| ZMBV | yes | 863 | 1.86 | 0.01 |
-| x264 veryfast, lossless, 5 bit RGB planes | yes | 1679 | 0.34 | 0.10 |
-| libaom realtime, cpu-used 6, 4:4:4 lossless | yes | 2824 | 2.58 | 0.20 |
-| WebP lossless, method 0 | yes | 7811 | 0.81 | 0.19 |
-| FFV1, keyframe every 120 frames | yes | 17147 | 1.30 | 1.76 |
-| x264 veryfast, 4:4:4, crf 23 | **no** | 681 | 0.26 | 0.07 |
+| RetroCodec Max | yes | 144 | 0.46 | 0.32 |
+| RetroCodec Default | yes | 179 | 0.20 | 0.12 |
+| RetroCodec Fast | yes | 218 | 0.13 | 0.08 |
+| ZMBV | yes | 863 | 2.57 | 0.02 |
+| x264 veryfast, lossless, 5 bit RGB planes | yes | 1679 | 0.38 | 0.12 |
+| libaom realtime, cpu-used 6, 4:4:4 lossless | yes | 2824 | 3.10 | 0.26 |
+| WebP lossless, method 0 | yes | 7811 | 0.86 | 0.21 |
+| FFV1, keyframe every 120 frames | yes | 17147 | 1.36 | 1.83 |
+| x264 veryfast, 4:4:4, crf 23 | **no** | 681 | 0.30 | 0.07 |
 
 Slowest 1 % of the frames, and keyframes:
 
 | Level | Encode p99 | Decode p99 | Average keyframe | Bytes per frame with only one keyframe |
 |---|---|---|---|---|
-| `Fast` | 0.75 ms | 0.70 ms | 4.6 KB | 180 |
-| `Default` | 1.07 ms | 1.08 ms | 4.1 KB | 141 |
-| `Max` | 3.09 ms | 3.14 ms | 3.6 KB | 112 |
+| `Fast` | 0.89 ms | 0.67 ms | 4.6 KB | 180 |
+| `Default` | 1.24 ms | 1.11 ms | 4.1 KB | 141 |
+| `Max` | 3.79 ms | 3.67 ms | 3.6 KB | 112 |
 
 How far these numbers can be trusted:
 
@@ -144,9 +143,9 @@ How far these numbers can be trusted:
 - It is a single game. The next section shows other games, but no other codecs.
 - The other codecs are made for other or more general material. x264 and libaom
   have slower settings that give smaller files.
-- The crate itself, compiled for the default `x86-64` target, took 0.13, 0.19 and
-  0.42 ms to encode and 0.07, 0.11 and 0.27 ms to decode for Fast, Default and Max,
-  with a p99 of 0.82, 1.25 and 3.55 ms and 0.63, 1.07 and 3.44 ms.
+- Compiled for the default `x86-64` target, RetroCodec took 0.13, 0.19 and
+  0.44 ms to encode and 0.07, 0.12 and 0.29 ms to decode for Fast, Default and Max,
+  with a p99 of 0.82, 1.24 and 3.62 ms and 0.65, 1.10 and 3.56 ms.
 
 ### By console
 
@@ -176,29 +175,29 @@ Average and p99 time in ms per frame:
 
 | Recording | Fast: encode | decode | Default: encode | decode | Max: encode | decode |
 |---|---|---|---|---|---|---|
-| Game Boy platform game 1 | 0.05, 0.16 | 0.03, 0.08 | 0.06, 0.13 | 0.04, 0.09 | 0.16, 0.36 | 0.06, 0.21 |
-| Game Boy platform game 2 | 0.07, 0.34 | 0.03, 0.17 | 0.09, 0.45 | 0.04, 0.31 | 0.20, 1.02 | 0.10, 0.76 |
-| Game Boy Color adventure game | 0.03, 0.26 | 0.02, 0.11 | 0.04, 0.36 | 0.02, 0.17 | 0.10, 0.69 | 0.06, 0.58 |
-| GBA adventure game | 0.11, 0.62 | 0.06, 0.24 | 0.18, 0.83 | 0.10, 0.41 | 0.41, 1.56 | 0.26, 1.15 |
-| NES platform game 1 | 0.10, 0.40 | 0.05, 0.22 | 0.10, 0.74 | 0.05, 0.39 | 0.25, 1.70 | 0.09, 1.50 |
-| NES platform game 2 | 0.11, 0.51 | 0.05, 0.32 | 0.14, 0.98 | 0.07, 0.50 | 0.36, 2.06 | 0.13, 1.51 |
-| NES platform game 3 | 0.12, 0.46 | 0.06, 0.39 | 0.14, 0.96 | 0.07, 0.65 | 0.33, 1.96 | 0.13, 1.65 |
-| SNES adventure game | 0.32, 1.23 | 0.13, 0.79 | 0.42, 1.61 | 0.21, 1.33 | 0.83, 4.09 | 0.56, 4.16 |
+| Game Boy platform game 1 | 0.05, 0.16 | 0.03, 0.09 | 0.06, 0.16 | 0.04, 0.10 | 0.17, 0.45 | 0.07, 0.23 |
+| Game Boy platform game 2 | 0.07, 0.34 | 0.03, 0.17 | 0.09, 0.48 | 0.05, 0.32 | 0.21, 1.06 | 0.10, 0.81 |
+| Game Boy Color adventure game | 0.03, 0.27 | 0.02, 0.12 | 0.04, 0.40 | 0.03, 0.24 | 0.11, 0.77 | 0.06, 0.60 |
+| GBA adventure game | 0.12, 0.67 | 0.07, 0.33 | 0.20, 1.05 | 0.13, 0.71 | 0.48, 2.03 | 0.32, 1.63 |
+| NES platform game 1 | 0.11, 0.43 | 0.05, 0.29 | 0.11, 0.75 | 0.06, 0.48 | 0.27, 1.71 | 0.10, 1.50 |
+| NES platform game 2 | 0.12, 0.55 | 0.06, 0.37 | 0.15, 1.03 | 0.08, 0.65 | 0.38, 2.08 | 0.15, 1.74 |
+| NES platform game 3 | 0.12, 0.49 | 0.07, 0.43 | 0.15, 1.02 | 0.09, 0.70 | 0.36, 2.03 | 0.15, 1.73 |
+| SNES adventure game | 0.34, 1.32 | 0.14, 0.83 | 0.45, 1.89 | 0.24, 1.49 | 0.94, 4.41 | 0.65, 4.56 |
 
-The numbers are averages of four passes of the crate, compiled for the default
+The numbers are medians of eight passes of the crate, compiled for the default
 `x86-64` target, on one pinned core of a desktop computer without other heavy
 programs.
 
 ### Difficult pictures
 
-- The slowest frame of the SNES recording took 8 ms to encode and 8 ms to decode on
-  level Max. Together this is about one frame at 60 frames per second.
+- The slowest frame of the SNES recording took 8.5 ms to encode and 8.6 ms to decode
+  on level Max. Together this is about one frame at 60 frames per second.
 - A change of brightness is cheap in a still picture, but not while the picture
   scrolls. This causes the largest packets between keyframes of the SNES recording.
 - Games with noisy pictures, 3D graphics or video sequences were not measured and
   will need more.
 - Random noise takes slightly more than its bits: a frame with 240x160 pixels in
-  RGB555 needs about 72 KB. It took 5, 8 and 27 ms to encode and 5, 7 and 31 ms to
+  RGB555 needs about 72 KB. It took 5, 7 and 28 ms to encode and 5, 7 and 32 ms to
   decode for Fast, Default and Max.
 - Pictures can be constructed for which the search of the encoder is much slower.
   One with 1024x1024 pixels took over 20 seconds. If others can choose the
@@ -212,7 +211,8 @@ nothing about the size of real recordings.
 The optional feature `gpu` moves the motion search of the encoder to a graphics
 card, through Vulkan or OpenGL (4.3, or ES 3.1). **You do not need it for console
 pictures: there it is slower than the processor.** In the measurements below both are
-about equal at 512x512 pixels, and the gain is clear only near 1024x1024.
+about equal at 400x300 pixels, and at 512x512 the gain is still small. At 1024x1024 it
+depends on the picture: random noise takes less than half the time, tiles gain nothing.
 
 ```toml
 [dependencies]
@@ -250,30 +250,30 @@ Measured with `cargo bench --features gpu --bench gpu` on a Ryzen 7 8845HS with
 its integrated Radeon 780M, Mesa 26.3, Linux. The scene "tiles" is made of
 repeated tiles, "noise" is random; both jump to another place in every frame.
 
-Average of two runs:
+Average of four runs:
 
 | Size | Tiles: CPU | Vulkan | OpenGL | Noise: CPU | Vulkan | OpenGL |
 |---|---|---|---|---|---|---|
-| 160x144 | 0.21 | 0.33 | 0.58 | 0.43 | 0.59 | 0.71 |
-| 240x160 | 0.32 | 0.50 | 0.62 | 0.61 | 0.76 | 0.91 |
-| 320x240 | 0.57 | 0.66 | 0.83 | 1.11 | 1.21 | 1.38 |
-| 400x300 | 0.85 | 0.92 | 1.09 | 1.63 | 1.66 | 1.81 |
-| 512x384 | 1.32 | 1.30 | 1.44 | 2.54 | 2.36 | 2.60 |
-| 512x512 | 1.70 | 1.65 | 1.77 | 3.32 | 2.90 | 3.05 |
-| 1024x1024 | 6.46 | 5.57 | 6.40 | 24.5 | 9.76 | 10.9 |
+| 160x144 | 0.21 | 0.33 | 0.58 | 0.45 | 0.60 | 0.74 |
+| 240x160 | 0.33 | 0.50 | 0.63 | 0.66 | 0.76 | 0.99 |
+| 320x240 | 0.62 | 0.68 | 0.84 | 1.18 | 1.22 | 1.37 |
+| 400x300 | 0.93 | 0.90 | 1.08 | 1.76 | 1.66 | 1.84 |
+| 512x384 | 1.44 | 1.27 | 1.46 | 2.81 | 2.45 | 2.66 |
+| 512x512 | 1.95 | 1.65 | 1.78 | 3.65 | 3.13 | 3.48 |
+| 1024x1024 | 7.95 | 7.88 | 8.54 | 27.5 | 12.1 | 12.7 |
 
 These frames follow each other without a pause. With a pause of 16 ms, like in a
 game with 60 frames per second, processor and graphics card save power in between
-and need longer. These times vary more, up to a factor of 1.5 between the two runs:
+and need longer. These times vary more, up to a factor of 1.3 between the runs:
 
 | Size | Tiles: CPU | Vulkan | OpenGL | Noise: CPU | Vulkan | OpenGL |
 |---|---|---|---|---|---|---|
-| 240x160 | 0.91 | 0.92 | 1.32 | 1.67 | 1.93 | 2.09 |
-| 512x512 | 3.09 | 2.84 | 3.35 | 5.60 | 4.85 | 5.33 |
-| 1024x1024 | 9.95 | 8.29 | 9.68 | 28.2 | 14.2 | 15.1 |
+| 240x160 | 0.97 | 1.18 | 1.52 | 1.81 | 1.85 | 2.11 |
+| 512x512 | 3.52 | 3.33 | 3.78 | 6.16 | 5.48 | 5.79 |
+| 1024x1024 | 11.8 | 10.6 | 11.6 | 30.5 | 15.5 | 16.8 |
 
-In the eight recordings above, on level Max, frames with a search took 0.11 to
-0.18 ms longer with Vulkan in the median, and 0.28 to 0.37 ms longer with OpenGL.
+In the eight recordings above, on level Max, frames with a search took 0.12 to
+0.17 ms longer with Vulkan in the median, and 0.26 to 0.43 ms longer with OpenGL.
 No other graphics card was measured. With a card that has its own memory the
 transfer takes longer, so the limit can be higher there.
 

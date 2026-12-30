@@ -167,8 +167,8 @@ nothing.
 
 ## Platforms
 
-Tested on x86-64 Linux with ffmpeg 9.1. The tests of the repository are set up to run on
-Linux, Windows and macOS.
+Tested on x86-64 Linux with ffmpeg 9.1. The tests of the repository also pass
+on Windows and macOS.
 
 ## License
 
