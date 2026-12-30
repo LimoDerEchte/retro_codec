@@ -7,7 +7,8 @@ their emulators produce.
 - **Lossless**: every pixel comes back unchanged.
 - **No added latency**: one frame in, one packet out. There is no lookahead, no
   frame reordering and no buffering.
-- **Small and portable**: no dependencies, no unsafe code, `no_std` with `alloc`.
+- **Small and portable**: no dependencies by default, no unsafe code, `no_std`
+  with `alloc`.
   The packets are the same on every platform.
 
 ## When to use it
@@ -61,11 +62,32 @@ fn main() -> Result<(), retro_codec::Error> {
 contain its own length, so a file or a byte stream needs a container that keeps
 the packet boundaries.
 
-There are two examples:
+There are two examples. In a clone of the repository:
 
 ```text
 cargo run --release --example round_trip
 cargo run --release --example raw_file -- encode 240 160 in.raw out.rc --level max
+```
+
+What the crate leaves to the application: sound, timestamps, packet numbers,
+splitting of packets and file formats.
+
+`Encoder` and `Decoder` can be moved to and shared between threads. The size of
+the pictures is fixed for an `Encoder`; make a new one if it changes. A `Decoder`
+follows the stream at the next keyframe. One encoder can serve several receivers
+if all of them get every packet; request a keyframe when one joins.
+
+## Command line tool
+
+The separate crate [retro_codec_cli](https://crates.io/crates/retro_codec_cli) installs
+the program `retro-codec`. It converts video files and raw frames to files with this
+codec and back, and compares them with the original. Its source and
+[documentation](https://github.com/LimoDerEchte/retro_codec/tree/main/cli) are in the
+folder `cli` of the repository.
+
+```text
+cargo install retro_codec_cli
+retro-codec encode recording.mkv recording.rcv
 ```
 
 ## Levels
@@ -79,20 +101,27 @@ so the level also decides the cost of decoding.
 | `Default` | 4 | three context tables | 3.1 MB | 2.8 MB |
 | `Max` | 16 | four context tables, mixed | 4.5 MB | 4.2 MB |
 
-Memory is for 240x160 pixels.
+Memory is for 240x160 pixels and typical pictures. For pictures that compress badly
+the encoder needs some 100 KB more.
 
 ## Measurements
 
+All times are for one core of a Ryzen 7 8845HS under Linux.
+
+### Comparison with other codecs
+
 One recording: a 5 minute clip of a GBA action adventure game, 240x160 pixels,
-17919 frames, 59.73 frames per second, a keyframe every 120 frames. Times are for
-one core of a Ryzen 7 8845HS in ms per frame, compiled for `x86-64-v3`. All
-codecs ran in the same test program.
+17919 frames, 59.73 frames per second, a keyframe every 120 frames. Times are in
+ms per frame, compiled for `x86-64-v3`. All codecs ran in the same test program,
+RetroCodec as the prototype of this crate. It writes the same picture data, but
+without the checksum in packets for unchanged pictures. The sizes are those of the
+crate.
 
 | Codec | Lossless | Bytes per frame | Encode | Decode |
 |---|---|---|---|---|
 | RetroCodec Max | yes | 144 | 0.39 | 0.27 |
-| RetroCodec Default | yes | 178 | 0.17 | 0.11 |
-| RetroCodec Fast | yes | 217 | 0.12 | 0.07 |
+| RetroCodec Default | yes | 179 | 0.17 | 0.11 |
+| RetroCodec Fast | yes | 218 | 0.12 | 0.07 |
 | ZMBV | yes | 863 | 1.86 | 0.01 |
 | x264 veryfast, lossless, 5 bit RGB planes | yes | 1679 | 0.34 | 0.10 |
 | libaom realtime, cpu-used 6, 4:4:4 lossless | yes | 2824 | 2.58 | 0.20 |
@@ -104,52 +133,197 @@ Slowest 1 % of the frames, and keyframes:
 
 | Level | Encode p99 | Decode p99 | Average keyframe | Bytes per frame with only one keyframe |
 |---|---|---|---|---|
-| `Fast` | 0.75 ms | 0.70 ms | 4.6 KB | not measured |
-| `Default` | 1.07 ms | 1.08 ms | 4.1 KB | 140 |
-| `Max` | 3.09 ms | 3.14 ms | 3.6 KB | 111 |
+| `Fast` | 0.75 ms | 0.70 ms | 4.6 KB | 180 |
+| `Default` | 1.07 ms | 1.08 ms | 4.1 KB | 141 |
+| `Max` | 3.09 ms | 3.14 ms | 3.6 KB | 112 |
 
 How far these numbers can be trusted:
 
-- **Parts of this clip were used to tune the codec.** The other codecs did not
-  have this advantage.
-- It is a single game. Other games and other consoles have not been tested. Games
-  with noisy pictures, 3D graphics or video sequences will need more.
+- **Parts of this recording were used to tune the codec.** The other codecs did
+  not have this advantage.
+- It is a single game. The next section shows other games, but no other codecs.
 - The other codecs are made for other or more general material. x264 and libaom
   have slower settings that give smaller files.
-- The worst case is far away from these numbers: a frame of random noise with
-  240x160 pixels takes about 72 KB and many times longer to encode and decode.
-- Times depend on the compiler, the target and the load of the machine.
+- The crate itself, compiled for the default `x86-64` target, took 0.13, 0.19 and
+  0.42 ms to encode and 0.07, 0.11 and 0.27 ms to decode for Fast, Default and Max,
+  with a p99 of 0.82, 1.25 and 3.55 ms and 0.63, 1.07 and 3.44 ms.
+
+### By console
+
+Eight recordings of one minute each, about 3600 frames, RGB555, a keyframe every
+120 frames. They are lossless and in the folder `recordings` of the
+[repository](https://github.com/LimoDerEchte/retro_codec), not in the package. Only
+the GBA recording fits RGB555 exactly. The NES recordings have 8 bit per channel, and
+the Game Boy and SNES recordings have 6 bits of green; the lower bits were cut off
+before encoding. **The GBA recording is the second minute of the recording above,
+of which parts were used for tuning.** The other seven were not used for tuning.
+
+Bytes per frame, average keyframe, and packets that are larger than 1200 bytes,
+each for Fast / Default / Max:
+
+| Recording | Size | Bytes per frame | Keyframe | Over 1200 bytes |
+|---|---|---|---|---|
+| Game Boy platform game 1 | 160x144 | 79 / 60 / 45 | 587 / 503 / 452 | 0 / 0 / 0 % |
+| Game Boy platform game 2 | 160x144 | 98 / 73 / 56 | 1004 / 837 / 725 | 0.1 / 0.1 / 0.1 % |
+| Game Boy Color adventure game | 160x144 | 55 / 40 / 31 | 1713 / 1366 / 1143 | 0.8 / 0.6 / 0.3 % |
+| GBA adventure game | 240x160 | 223 / 188 / 152 | 5676 / 5171 / 4606 | 0.8 / 0.8 / 0.8 % |
+| NES platform game 1 | 256x240 | 91 / 49 / 37 | 959 / 681 / 606 | 0.1 / 0 / 0 % |
+| NES platform game 2 | 256x240 | 135 / 87 / 62 | 1860 / 923 / 720 | 0.8 / 0.4 / 0.1 % |
+| NES platform game 3 | 256x240 | 121 / 83 / 64 | 1212 / 939 / 791 | 0.4 / 0.2 / 0.2 % |
+| SNES adventure game | 256x224 | 428 / 322 / 255 | 4041 / 3030 / 2547 | 12.0 / 3.7 / 1.7 % |
+
+Average and p99 time in ms per frame:
+
+| Recording | Fast: encode | decode | Default: encode | decode | Max: encode | decode |
+|---|---|---|---|---|---|---|
+| Game Boy platform game 1 | 0.05, 0.16 | 0.03, 0.08 | 0.06, 0.13 | 0.04, 0.09 | 0.16, 0.36 | 0.06, 0.21 |
+| Game Boy platform game 2 | 0.07, 0.34 | 0.03, 0.17 | 0.09, 0.45 | 0.04, 0.31 | 0.20, 1.02 | 0.10, 0.76 |
+| Game Boy Color adventure game | 0.03, 0.26 | 0.02, 0.11 | 0.04, 0.36 | 0.02, 0.17 | 0.10, 0.69 | 0.06, 0.58 |
+| GBA adventure game | 0.11, 0.62 | 0.06, 0.24 | 0.18, 0.83 | 0.10, 0.41 | 0.41, 1.56 | 0.26, 1.15 |
+| NES platform game 1 | 0.10, 0.40 | 0.05, 0.22 | 0.10, 0.74 | 0.05, 0.39 | 0.25, 1.70 | 0.09, 1.50 |
+| NES platform game 2 | 0.11, 0.51 | 0.05, 0.32 | 0.14, 0.98 | 0.07, 0.50 | 0.36, 2.06 | 0.13, 1.51 |
+| NES platform game 3 | 0.12, 0.46 | 0.06, 0.39 | 0.14, 0.96 | 0.07, 0.65 | 0.33, 1.96 | 0.13, 1.65 |
+| SNES adventure game | 0.32, 1.23 | 0.13, 0.79 | 0.42, 1.61 | 0.21, 1.33 | 0.83, 4.09 | 0.56, 4.16 |
+
+The numbers are averages of four passes of the crate, compiled for the default
+`x86-64` target, on one pinned core of a desktop computer without other heavy
+programs.
+
+### Difficult pictures
+
+- The slowest frame of the SNES recording took 8 ms to encode and 8 ms to decode on
+  level Max. Together this is about one frame at 60 frames per second.
+- A change of brightness is cheap in a still picture, but not while the picture
+  scrolls. This causes the largest packets between keyframes of the SNES recording.
+- Games with noisy pictures, 3D graphics or video sequences were not measured and
+  will need more.
+- Random noise takes slightly more than its bits: a frame with 240x160 pixels in
+  RGB555 needs about 72 KB. It took 5, 8 and 27 ms to encode and 5, 7 and 31 ms to
+  decode for Fast, Default and Max.
+- Pictures can be constructed for which the search of the encoder is much slower.
+  One with 1024x1024 pixels took over 20 seconds. If others can choose the
+  pictures you encode, use a time limit or small pictures.
 
 `cargo bench` measures synthetic pictures. They allow comparing machines, but say
 nothing about the size of real recordings.
 
+## Graphics card
+
+The optional feature `gpu` moves the motion search of the encoder to a graphics
+card, through Vulkan or OpenGL (4.3, or ES 3.1). **You do not need it for console
+pictures: there it is slower than the processor.** In the measurements below both are
+about equal at 512x512 pixels, and the gain is clear only near 1024x1024.
+
+```toml
+[dependencies]
+retro_codec = { version = "0.1", features = ["gpu"] }
+```
+
+```rust,ignore,standalone_crate
+use retro_codec::gpu::{Backend, GpuContext, Policy};
+use retro_codec::{Config, Encoder};
+
+fn main() -> Result<(), retro_codec::Error> {
+    let mut encoder = Encoder::new(Config::new(1024, 768))?;
+    if let Ok(context) = GpuContext::new(Backend::Auto) {
+        encoder.attach_gpu(&context, Policy::Auto);
+    }
+    encoder.encode(&vec![0; 1024 * 768])?;
+    Ok(())
+}
+```
+
+- The packets are the same as without a graphics card. The decoder does not use it.
+- `Policy::Auto` takes the graphics card for pictures of at least 512x512 pixels,
+  `Policy::Always` for every search. `Encoder::gpu_searches` counts them.
+- One context can serve many encoders, also in different threads.
+- If the graphics card fails, the encoder continues on the processor. The module
+  documentation describes the details and one exception, `panic = "abort"`.
+- An OpenGL context of your program is not touched, because all OpenGL calls run on
+  separate threads.
+- The feature needs `std`, Rust 1.87 and the crate `wgpu`, with its dependencies
+  66 crates on Linux. For Rust 1.87 to 1.89 cargo may have to select older versions
+  of them, which `resolver = "3"` does.
+
+Median time in ms to encode a frame on level Fast, if the frame needs a search.
+Measured with `cargo bench --features gpu --bench gpu` on a Ryzen 7 8845HS with
+its integrated Radeon 780M, Mesa 26.3, Linux. The scene "tiles" is made of
+repeated tiles, "noise" is random; both jump to another place in every frame.
+
+Average of two runs:
+
+| Size | Tiles: CPU | Vulkan | OpenGL | Noise: CPU | Vulkan | OpenGL |
+|---|---|---|---|---|---|---|
+| 160x144 | 0.21 | 0.33 | 0.58 | 0.43 | 0.59 | 0.71 |
+| 240x160 | 0.32 | 0.50 | 0.62 | 0.61 | 0.76 | 0.91 |
+| 320x240 | 0.57 | 0.66 | 0.83 | 1.11 | 1.21 | 1.38 |
+| 400x300 | 0.85 | 0.92 | 1.09 | 1.63 | 1.66 | 1.81 |
+| 512x384 | 1.32 | 1.30 | 1.44 | 2.54 | 2.36 | 2.60 |
+| 512x512 | 1.70 | 1.65 | 1.77 | 3.32 | 2.90 | 3.05 |
+| 1024x1024 | 6.46 | 5.57 | 6.40 | 24.5 | 9.76 | 10.9 |
+
+These frames follow each other without a pause. With a pause of 16 ms, like in a
+game with 60 frames per second, processor and graphics card save power in between
+and need longer. These times vary more, up to a factor of 1.5 between the two runs:
+
+| Size | Tiles: CPU | Vulkan | OpenGL | Noise: CPU | Vulkan | OpenGL |
+|---|---|---|---|---|---|---|
+| 240x160 | 0.91 | 0.92 | 1.32 | 1.67 | 1.93 | 2.09 |
+| 512x512 | 3.09 | 2.84 | 3.35 | 5.60 | 4.85 | 5.33 |
+| 1024x1024 | 9.95 | 8.29 | 9.68 | 28.2 | 14.2 | 15.1 |
+
+In the eight recordings above, on level Max, frames with a search took 0.11 to
+0.18 ms longer with Vulkan in the median, and 0.28 to 0.37 ms longer with OpenGL.
+No other graphics card was measured. With a card that has its own memory the
+transfer takes longer, so the limit can be higher there.
+
 ## Network use
 
-A packet depends on all packets since the last keyframe. If one is missing, the
-decoder notices this and returns an error instead of a wrong picture. The
-sequence number shows most losses, and a 16 bit checksum that includes the
-history covers the rest.
+A packet depends on all changes of the picture since the last keyframe. Losses need no
+help from the application to be noticed: every packet has a 16 bit checksum that
+includes this history, so the decoder returns an error instead of a wrong picture. This
+also holds for long losses, and for a lost first keyframe of a new `Encoder`. Only a
+loss of 64 packets, or a multiple, that all repeat the same picture stays unnoticed. The
+picture is still correct then.
 
-The simplest reliable scheme:
+About 1 in 65536 damaged packets passes by chance. After a loss the chance is the same
+each time the 6 bit sequence number fits again, which is once per 64 packets until the
+next keyframe. So request a keyframe after an error, or use a `keyframe_interval`.
+
+**The application still has to number the packets if they can arrive late or in another
+order.** The decoder cannot know that a keyframe is an old one. A late packet for an
+unchanged picture cannot show a wrong picture, but it can take the place of the next
+packet, and then the decoder needs a keyframe.
+
+The simplest reliable scheme is to pass nothing to the decoder after a gap until
+the next keyframe:
 
 ```rust
-use retro_codec::{Config, Decoder, Encoder, Error};
+use retro_codec::{Config, Decoder, Encoder, Error, is_keyframe};
 
 fn main() -> Result<(), Error> {
     // Keyframes only on request.
     let mut encoder = Encoder::new(Config::new(8, 8).keyframe_interval(0))?;
     let mut decoder = Decoder::with_max_size(320, 240);
-    let mut shown = 0;
+    let (mut expected, mut shown) = (0u32, 0);
 
-    for number in 0..20 {
-        let packet = encoder.encode(&[number; 64])?;
+    for number in 0..20u32 {
+        // The application sends the number together with the packet.
+        let packet = encoder.encode(&[number as u16; 64])?;
         if number == 7 {
             continue; // lost on the way
         }
+        // Until the keyframe arrives, the old picture stays on screen. In a real
+        // application the request goes back to the sender over the network.
+        if number != expected && !is_keyframe(packet) {
+            encoder.request_keyframe();
+            continue;
+        }
         match decoder.decode(packet) {
-            Ok(_frame) => shown += 1,
-            // Keep the old picture on screen. In a real application this
-            // request goes back to the sender over the network.
+            Ok(_frame) => {
+                expected = number + 1;
+                shown += 1;
+            }
             Err(_) => encoder.request_keyframe(),
         }
     }
@@ -160,25 +334,27 @@ fn main() -> Result<(), Error> {
 
 What the application has to do:
 
-- **Drop late and repeated packets.** Give each packet a number and ignore it if
-  it is not newer than the last one. The decoder accepts every intact keyframe,
-  also an old one.
-- **Wait for order if the network reorders.** A packet that comes too early gives
-  an error, but does not harm the decoder. It can be passed in again after the
-  missing one has arrived.
-- **Split large packets.** Most packets fit into one UDP datagram, keyframes
-  usually do not.
-- **Limit requests.** Until the keyframe arrives, every packet gives an error. One
-  request per round trip is enough.
+- **Drop late and repeated packets.** Ignore a packet if its number is not newer
+  than the last one. The number needs at least 16 bits. The decoder accepts every
+  intact keyframe, even an old one.
+- **Continue the numbers across encoders.** A new `Encoder` starts a new stream with a
+  keyframe. With numbers that start again, its packets would look old. Or send an id of
+  the stream with each packet.
+- **Wait for order if the network reorders.** Hold back a packet that comes too early
+  until the missing one has arrived, or give up and request a keyframe.
+- **Split large packets.** Every packet can be larger than a datagram. On GBA and
+  SNES most keyframes are larger than 1200 bytes, a common limit for UDP. If one part
+  is lost, the packet is lost.
+- **Limit requests.** One request per round trip is enough until the keyframe
+  arrives.
 - **Handle a lost request or feedback channel.** Without a way back, use a
   `keyframe_interval` that fits the acceptable freeze time.
 - **Encrypt or sign if needed.** The checksum finds transmission errors, not
-  manipulation. Hostile packets can produce wrong pictures, but no panics.
-  Memory is bounded by the picture size: 43 MB for 1024x1024 on level Max.
+  manipulation. Hostile packets can produce wrong pictures, but no panics. Memory is bounded by the picture size: 43 MB for 1024x1024 on level Max.
   `Decoder::with_max_size` sets a lower limit.
 
-After `Error::Corrupt` the decoder needs a keyframe. All other errors leave it
-unchanged.
+After `Error::Corrupt` the decoder needs a keyframe. After other errors it still
+accepts the packet that follows the last decoded one.
 
 ## Pixel formats
 
@@ -187,7 +363,7 @@ The codec stores `Rgb555` and `Rgb565`. The module `convert` handles these layou
 | Layout | To the codec | From the codec |
 |---|---|---|
 | 8 bit RGBA, BGRA, XRGB8888 | loses the lower 3 bits per channel, 2 for green with `Rgb565` | no loss |
-| 0RGB1555 | no loss | no loss from `Rgb555`; `Rgb565` loses 1 bit of green |
+| 0RGB1555 | no loss, the highest bit is ignored | no loss from `Rgb555`; `Rgb565` loses 1 bit of green |
 | RGB565 | no conversion needed | no conversion needed |
 
 XRGB8888, RGB565 and 0RGB1555 are the three formats of libretro cores. If a core
@@ -199,17 +375,24 @@ The conversion to 8 bit repeats the upper bits in the lower ones, so white becom
 255. The console pixels are always exact, but the 8 bit values can differ from
 those of an emulator that fills the lower bits in another way.
 
+`Rgb555` has 15 bits. The codec ignores the highest bit of each pixel, and it is 0 in
+decoded pictures.
+
 ## Platforms
 
 The crate is plain Rust with integer arithmetic. The tests compare hashes of
 packets, so `cargo test` proves that a platform writes the same bytes.
 
-- Tests passed: x86-64 and 32 bit x86 Linux, and big endian s390x in Miri
-  (small pictures only)
-- Compiles: AArch64 Linux, macOS and Android, x86-64 Windows, WebAssembly, and
-  Cortex-M4F without operating system
+- Tests passed: x86-64 and 32 bit x86 Linux, and in the emulator QEMU AArch64 and
+  big endian s390x Linux
+- Compiles: AArch64 macOS and Android, x86-64 Windows, WebAssembly, and Cortex-M4F
+  without operating system
 
-The minimum supported Rust version is 1.85.
+The feature `gpu` was tested on Linux with Mesa: Radeon 780M and software
+rendering, each with Vulkan and OpenGL. For Windows and Android it was only
+compiled. On macOS and WebAssembly it compiles, but finds no graphics card.
+
+The minimum supported Rust version is 1.85, with the feature `gpu` 1.87.
 
 ## Format
 

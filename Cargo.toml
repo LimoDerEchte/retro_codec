@@ -1,0 +1,51 @@
+[package]
+name = "retro_codec"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Lossless, zero latency video codec for the RGB555 and RGB565 frames of retro game consoles"
+documentation = "https://docs.rs/retro_codec"
+repository = "https://github.com/LimoDerEchte/retro_codec"
+readme = "README.md"
+license = "MPL-2.0"
+keywords = ["codec", "lossless", "video", "emulator", "retro"]
+categories = ["multimedia::video", "compression", "emulators", "no-std"]
+include = [
+    "/src/**/*.rs",
+    "/src/*.wgsl",
+    "/tests/**/*.rs",
+    "/examples/*.rs",
+    "/benches/*.rs",
+    "/README.md",
+    "/FORMAT.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+]
+
+[workspace]
+members = ["cli"]
+
+[features]
+gpu = ["dep:wgpu"]
+
+[dependencies]
+wgpu = { version = "31", default-features = false, features = ["std", "vulkan", "gles", "wgsl"], optional = true }
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints.rust]
+missing_docs = "deny"
+
+[[bench]]
+name = "synthetic"
+harness = false
+
+[[test]]
+name = "gpu"
+required-features = ["gpu"]
+
+[[bench]]
+name = "gpu"
+harness = false
+required-features = ["gpu"]

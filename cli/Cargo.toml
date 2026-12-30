@@ -1,0 +1,31 @@
+[package]
+name = "retro_codec_cli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Command line tool that stores retro game recordings losslessly with the video codec retro_codec"
+repository = "https://github.com/LimoDerEchte/retro_codec"
+readme = "README.md"
+license = "MPL-2.0"
+keywords = ["codec", "lossless", "video", "emulator", "retro"]
+categories = ["command-line-utilities", "multimedia::video", "compression", "emulators"]
+include = [
+    "/src/**/*.rs",
+    "/tests/**/*.rs",
+    "/README.md",
+    "/CONTAINER.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+]
+
+# The documentation of the binary would overwrite that of the library.
+[[bin]]
+name = "retro-codec"
+path = "src/main.rs"
+doc = false
+
+[features]
+gpu = ["retro_codec/gpu"]
+
+[dependencies]
+retro_codec = { version = "0.1.0", path = ".." }
