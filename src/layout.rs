@@ -118,9 +118,9 @@ pub enum Packed32 {
 pub(crate) mod rows {
     use crate::PixelFormat;
 
-    pub trait Rows: Copy {
+    pub trait Rows: Copy + Send + Sync + 'static {
         /// Type of the buffer elements.
-        type Element: Copy;
+        type Element: Copy + Default + Send + Sync + 'static;
         #[doc(hidden)]
         fn elements_per_pixel(self) -> usize;
         #[doc(hidden)]

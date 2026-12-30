@@ -45,6 +45,7 @@ jobs:
       - run: rustup default stable
       - run: cargo test
       - run: cargo test --release
+      - run: cargo test --release --features async --lib --test background
       - run: cargo check --lib --features gpu
 
   cli:
@@ -100,8 +101,8 @@ jobs:
         run: |
           grep "Vulkan: [1-9][0-9]* searches on the graphics card, all packets equal" gpu.log
           grep "Gl: [1-9][0-9]* searches on the graphics card, all packets equal" gpu.log
-      - name: Compile and run the example in the README that needs the feature
-        run: cargo test --release --features gpu --doc -- --ignored
+      - name: Compile and run all examples, also those in the README that need features
+        run: cargo test --release --all-features --doc -- --include-ignored
 
   identical-packets:
     name: Test (${{ matrix.target }})
@@ -168,6 +169,7 @@ jobs:
           rustup toolchain install "$msrv" --profile minimal
           rustup default "$msrv"
       - run: cargo check --lib
+      - run: cargo check --lib --features async
       - run: cargo check -p retro_codec_cli
       - name: Install the oldest version for the feature gpu
         run: rustup toolchain install 1.87 --profile minimal

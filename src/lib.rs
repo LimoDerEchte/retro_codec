@@ -49,14 +49,18 @@
 //! - `gpu`: adds the module `gpu`, which moves the motion search of the encoder to
 //!   a graphics card. It is faster only for pictures much larger than those of
 //!   retro consoles. Needs `std`, the crate `wgpu` and Rust 1.87.
+//! - `async`: adds `AsyncEncoder` and `AsyncDecoder`, which work in the background of a
+//!   tokio runtime. Needs `std` and the crate `tokio`.
 #![no_std]
 #![forbid(unsafe_code)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 extern crate alloc;
-#[cfg(feature = "gpu")]
+#[cfg(any(feature = "async", feature = "gpu"))]
 extern crate std;
 
+#[cfg(feature = "async")]
+mod background;
 mod config;
 pub mod convert;
 mod decoder;
@@ -74,6 +78,8 @@ mod range;
 mod search;
 mod state;
 
+#[cfg(feature = "async")]
+pub use background::{AsyncDecoder, AsyncEncoder, DecodedFrame};
 pub use config::{Config, Level, MAX_DIMENSION, PixelFormat};
 pub use decoder::Decoder;
 pub use encoder::Encoder;

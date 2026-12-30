@@ -1,6 +1,6 @@
 [package]
 name = "retro_codec"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.85"
 description = "Lossless, zero latency video codec for the RGB555 and RGB565 frames of retro game consoles"
@@ -27,9 +27,14 @@ members = ["cli"]
 
 [features]
 gpu = ["dep:wgpu"]
+async = ["dep:tokio"]
 
 [dependencies]
+tokio = { version = "1.38", default-features = false, features = ["rt", "sync"], optional = true }
 wgpu = { version = "31", default-features = false, features = ["std", "vulkan", "gles", "wgsl"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1.38", features = ["macros", "rt-multi-thread", "time"] }
 
 [package.metadata.docs.rs]
 all-features = true
@@ -40,6 +45,10 @@ missing_docs = "deny"
 [[bench]]
 name = "synthetic"
 harness = false
+
+[[test]]
+name = "background"
+required-features = ["async"]
 
 [[test]]
 name = "gpu"

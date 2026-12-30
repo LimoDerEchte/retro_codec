@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2
+
+The bitstream did not change.
+
+- Optional feature `async`: `AsyncEncoder` and `AsyncDecoder` work in the background of a
+  tokio runtime
+- New error `Error::Stopped`, only for these two
+
 ## 0.1.1
 
 The bitstream did not change: 0.1.0 and 0.1.1 can read each other's packets.

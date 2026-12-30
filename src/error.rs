@@ -26,6 +26,9 @@ pub enum Error {
     MissingReference,
     /// The packet has a correct checksum, but its content is not valid.
     Corrupt,
+    /// The background encoder or decoder ended, because its runtime was shut down. Only
+    /// with the feature `async`.
+    Stopped,
 }
 
 impl fmt::Display for Error {
@@ -39,6 +42,7 @@ impl fmt::Display for Error {
             Self::ChecksumMismatch => "packet is damaged or an earlier packet is missing",
             Self::MissingReference => "packet does not follow the last decoded packet",
             Self::Corrupt => "packet content is not valid",
+            Self::Stopped => "the runtime of the background encoder or decoder has ended",
         })
     }
 }

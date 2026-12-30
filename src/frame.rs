@@ -77,14 +77,15 @@ impl<'a> Frame<'a> {
 
     /// Writes the picture to `dst` in another colour format.
     ///
-    /// Rows start every `stride` elements of `dst`. For
-    /// [`Bytes::Rgba`](crate::layout::Bytes::Rgba) without gaps this is four times
-    /// the width, for formats with one number per pixel it is the width. Elements
+    /// Rows start every `stride` elements of `dst`. **Elements are not pixels:** for
+    /// [`Bytes::Rgba`](crate::layout::Bytes::Rgba) without gaps `stride` is
+    /// `width * 4`, for formats with one number per pixel it is `width`. Elements
     /// between the rows are not changed. The module [`layout`](crate::layout)
     /// lists the formats.
     ///
     /// Returns [`Error::InvalidBuffer`] if a row does not fit into `stride` or
-    /// `dst` is too short.
+    /// `dst` is too short. An empty `Vec` with enough capacity is too short, create it
+    /// with `vec![0; stride * height]`.
     pub fn write_to<L: Layout>(
         &self,
         layout: L,

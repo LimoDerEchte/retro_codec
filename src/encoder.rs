@@ -144,10 +144,10 @@ impl Encoder {
 
     /// Encodes a frame in another colour format.
     ///
-    /// Rows start every `stride` elements of `frame`. For
-    /// [`Bytes::Rgba`](crate::layout::Bytes::Rgba) without gaps this is four times
-    /// the width, for formats with one number per pixel it is the width. The
-    /// module [`layout`](crate::layout) lists the formats.
+    /// Rows start every `stride` elements of `frame`. **Elements are not pixels:** for
+    /// [`Bytes::Rgba`](crate::layout::Bytes::Rgba) without gaps `stride` is
+    /// `width * 4`, for formats with one number per pixel it is `width`. A value that is
+    /// too small gives [`Error::InvalidBuffer`]. The module [`layout`](crate::layout) lists the formats.
     ///
     /// Bits that [`Config::format`] cannot store are cut off, so for 8 bit input
     /// the codec is only lossless if they carry no information. Otherwise this is

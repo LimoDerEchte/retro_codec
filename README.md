@@ -81,6 +81,58 @@ the pictures is fixed for an `Encoder`; make a new one if it changes. A `Decoder
 follows the stream at the next keyframe. One encoder can serve several receivers
 if all of them get every packet; request a keyframe when one joins.
 
+## In the background
+
+With the optional feature `async`, `AsyncEncoder` and `AsyncDecoder` do the work on
+threads of a [tokio](https://tokio.rs) runtime. You submit frames or packets, and
+retrieve the results in the same order.
+
+```toml
+[dependencies]
+retro_codec = { version = "0.1.2", features = ["async"] }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+```
+
+```rust,ignore,standalone_crate
+use retro_codec::layout::{Bytes, Packed32};
+use retro_codec::{AsyncDecoder, AsyncEncoder, Config, Decoder, Encoder, Error};
+
+fn main() -> Result<(), Error> {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let encoder = Encoder::new(Config::new(240, 160))?;
+    let encoder = AsyncEncoder::new(encoder, runtime.handle());
+    let decoder = AsyncDecoder::new(Decoder::new(), Bytes::Rgba, runtime.handle());
+
+    let screen = vec![0x00ff_8000_u32; 240 * 160];
+    encoder.submit_from(Packed32::Xrgb8888, &screen, 240)?;
+
+    runtime.block_on(async {
+        while let Some(packet) = encoder.next().await {
+            decoder.submit(packet)?;
+            let frame = decoder.next().await.unwrap()?;
+            assert_eq!(frame.data.len(), 240 * 160 * 4);
+            if encoder.pending() == 0 {
+                break;
+            }
+        }
+        Ok(())
+    })
+}
+```
+
+- `submit` only copies the frame and never waits for the codec. It does not have to be
+  called from the runtime.
+- `next().await` waits for a result. `retrieve()` returns `None` if there is none yet,
+  for programs that ask regularly. Ask also when nothing new was submitted, otherwise
+  the last packet before a still picture stays there.
+- Every frame gives one packet, and every packet one picture or one error.
+- There is no limit for waiting frames. If `pending()` grows, leave out frames before
+  `submit`, never packets.
+- A frame took 0.05 to 0.2 ms longer than with a direct call.
+- When the runtime is shut down, `next()` returns `None` and `submit` an error.
+- The feature needs `std` and the crate `tokio` with its features `rt` and `sync`. In
+  WebAssembly tokio has no threads for this.
+
 ## Command line tool
 
 The separate crate [retro_codec_cli](https://crates.io/crates/retro_codec_cli) installs
