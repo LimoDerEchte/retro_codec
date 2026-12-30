@@ -383,13 +383,13 @@ decoded pictures.
 The crate is plain Rust with integer arithmetic. The tests compare hashes of
 packets, so `cargo test` proves that a platform writes the same bytes.
 
-- Tests passed: x86-64 and 32 bit x86 Linux, and in the emulator QEMU AArch64 and
-  big endian s390x Linux
-- Compiles: AArch64 macOS and Android, x86-64 Windows, WebAssembly, and Cortex-M4F
-  without operating system
+- Tests passed: Linux on x86-64, 32 bit x86 and AArch64, Windows and macOS on
+  x86-64, and in the emulator QEMU big endian s390x Linux
+- Compiles: AArch64 macOS, iOS and Android, WebAssembly, and Cortex-M4F without
+  operating system
 
 The feature `gpu` was tested on Linux with Mesa: Radeon 780M and software
-rendering, each with Vulkan and OpenGL. For Windows and Android it was only
+rendering, each with Vulkan and OpenGL. For Windows, Android and iOS it was only
 compiled. On macOS and WebAssembly it compiles, but finds no graphics card.
 
 The minimum supported Rust version is 1.85, with the feature `gpu` 1.87.
