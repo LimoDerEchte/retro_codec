@@ -4,8 +4,9 @@
 
 //! Lossless video codec for the frames of retro game consoles.
 //!
-//! Input and output are 16 bit pixels in [`PixelFormat::Rgb555`] or
-//! [`PixelFormat::Rgb565`], up to [`MAX_DIMENSION`] pixels per side. Every call
+//! The codec stores 16 bit pixels in [`PixelFormat::Rgb555`] or
+//! [`PixelFormat::Rgb565`], up to [`MAX_DIMENSION`] pixels per side. The module
+//! [`layout`] lists other colour formats for input and output. Every call
 //! to [`Encoder::encode`] returns the packet of exactly that frame, and
 //! [`Decoder::decode`] returns the frame of exactly that packet. There is no
 //! lookahead and no reordering.
@@ -64,6 +65,7 @@ mod error;
 mod frame;
 #[cfg(feature = "gpu")]
 pub mod gpu;
+pub mod layout;
 mod model;
 mod motion;
 mod packet;
@@ -76,7 +78,7 @@ pub use config::{Config, Level, MAX_DIMENSION, PixelFormat};
 pub use decoder::Decoder;
 pub use encoder::Encoder;
 pub use error::Error;
-pub use frame::Frame;
+pub use frame::{Area, Frame};
 pub use packet::is_keyframe;
 
 #[cfg(doctest)]

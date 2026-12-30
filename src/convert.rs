@@ -4,6 +4,10 @@
 
 //! Conversion between console pixels and the formats of applications.
 //!
+//! [`Encoder::encode_from`](crate::Encoder::encode_from) and
+//! [`Frame::write_to`](crate::Frame::write_to) convert more formats without a
+//! second buffer, see [`layout`](crate::layout).
+//!
 //! All functions convert one buffer or one row. They return
 //! [`Error::InvalidBuffer`] and write nothing if source and destination do not
 //! have the same number of pixels.
@@ -99,7 +103,7 @@ pub fn to_0rgb1555(format: PixelFormat, src: &[u16], dst: &mut [u16]) -> Result<
 }
 
 #[inline(always)]
-fn pack(format: PixelFormat, r: u8, g: u8, b: u8) -> u16 {
+pub(crate) fn pack(format: PixelFormat, r: u8, g: u8, b: u8) -> u16 {
     let (r, g, b) = (r as u16, g as u16, b as u16);
     match format {
         PixelFormat::Rgb555 => (r >> 3) << 10 | (g >> 3) << 5 | b >> 3,
@@ -108,7 +112,7 @@ fn pack(format: PixelFormat, r: u8, g: u8, b: u8) -> u16 {
 }
 
 #[inline(always)]
-fn unpack(format: PixelFormat, v: u16) -> [u8; 3] {
+pub(crate) fn unpack(format: PixelFormat, v: u16) -> [u8; 3] {
     let five = |v: u16| {
         let v = v & 31;
         (v << 3 | v >> 2) as u8

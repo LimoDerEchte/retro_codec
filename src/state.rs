@@ -119,6 +119,11 @@ impl State {
         mem::swap(&mut self.refs[0], &mut self.cur);
     }
 
+    /// The picture before the latest reference, directly after [`push_reference`](Self::push_reference).
+    pub fn previous(&self) -> &Plane {
+        self.refs.get(1).unwrap_or(&self.cur)
+    }
+
     pub fn has_map(&self) -> bool {
         self.entries.iter().any(|e| e.mapped)
     }

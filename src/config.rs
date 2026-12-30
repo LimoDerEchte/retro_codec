@@ -76,7 +76,8 @@ pub struct Config {
     pub height: usize,
     /// Trade-off between packet size and time.
     pub level: Level,
-    /// Layout of the input pixels.
+    /// Format in which the codec stores the pixels, and the input format of
+    /// [`Encoder::encode`](crate::Encoder::encode).
     pub format: PixelFormat,
     /// Distance between keyframes in frames.
     ///

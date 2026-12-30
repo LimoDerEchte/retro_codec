@@ -3,9 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::frame::check_buffer;
+use crate::layout::Layout;
 use crate::motion::{Motion, mismatches, same};
 use crate::packet::{self, KEY_HEADER, SEQUENCE_MASK, SHORT_HEADER};
-use crate::plane::Rect;
+use crate::plane::{Plane, Rect};
 use crate::range::RangeEncoder;
 use crate::search::Search;
 use crate::state::{MAX_ENTRIES, Mode, State};
@@ -16,6 +17,10 @@ use core::fmt;
 
 const SEARCH_RESULTS: usize = 24;
 const RECENT_MOTIONS: usize = 6;
+/// Only every eighth row is used to compare colour maps.
+const MAP_SAMPLING: usize = 8;
+const MAX_MAPPED: usize = 4;
+const SHAPE_RESULTS: usize = 6;
 /// Value of `since_key` that forces a keyframe.
 const KEY_WANTED: u32 = u32::MAX;
 
@@ -42,6 +47,7 @@ pub struct Encoder {
     recent: Vec<Motion>,
     /// Per old colour the most frequent new colour and above it a count.
     majority: Vec<u32>,
+    shapes: Option<[Plane; 2]>,
     out: Vec<u8>,
 }
 
@@ -62,6 +68,7 @@ impl Encoder {
             covers: Vec::new(),
             recent: Vec::new(),
             majority: vec![0; 1 << 16],
+            shapes: None,
             out: Vec::new(),
         })
     }
@@ -132,6 +139,36 @@ impl Encoder {
                 *d = s & mask;
             }
         }
+        Ok(self.encode_current())
+    }
+
+    /// Encodes a frame in another colour format.
+    ///
+    /// Rows start every `stride` elements of `frame`. For
+    /// [`Bytes::Rgba`](crate::layout::Bytes::Rgba) without gaps this is four times
+    /// the width, for formats with one number per pixel it is the width. The
+    /// module [`layout`](crate::layout) lists the formats.
+    ///
+    /// Bits that [`Config::format`] cannot store are cut off, so for 8 bit input
+    /// the codec is only lossless if they carry no information. Otherwise this is
+    /// the same as [`encode_with_stride`](Self::encode_with_stride).
+    pub fn encode_from<L: Layout>(
+        &mut self,
+        layout: L,
+        frame: &[L::Element],
+        stride: usize,
+    ) -> Result<&[u8], Error> {
+        let (w, h) = (self.state.cur.w, self.state.cur.h);
+        let n = w * layout.elements_per_pixel();
+        check_buffer(frame.len(), n, h, stride)?;
+        let format = self.state.config.format;
+        for (y, src) in frame.chunks(stride).take(h).enumerate() {
+            layout.load(format, &src[..n], self.state.cur.row_mut(y));
+        }
+        Ok(self.encode_current())
+    }
+
+    fn encode_current(&mut self) -> &[u8] {
         self.out.clear();
         self.state.sequence = self.state.sequence.wrapping_add(1) & SEQUENCE_MASK;
         let interval = self.state.config.keyframe_interval;
@@ -146,7 +183,7 @@ impl Encoder {
                 self.inter();
             }
         }
-        Ok(&self.out)
+        &self.out
     }
 
     fn repeat(&mut self) {
@@ -324,35 +361,164 @@ impl Encoder {
         open
     }
 
-    /// Adds a colour map without motion if it explains a tenth of the open blocks.
+    /// Adds a colour map if it explains a tenth of the open blocks, together
+    /// with the motions it needs when the picture also scrolls.
     fn try_map(&mut self, open: usize) {
-        let s = &mut self.state;
-        self.majority.fill(0);
-        for y in 0..s.cur.h {
-            for (&p, &c) in s.refs[0].row(y).iter().zip(s.cur.row(y)) {
-                let m = &mut self.majority[p as usize];
-                if *m >> 16 == 0 {
-                    *m = c as u32 | 1 << 16;
-                } else if *m as u16 == c {
-                    *m = m.saturating_add(1 << 16) & 0xffff_0000 | c as u32;
-                } else {
-                    *m -= 1 << 16;
+        let mut moves = vec![Motion::default()];
+        let mut best = (0, 0);
+        let mut useful = false;
+        if self.colours_differ() {
+            let sampled = self.state.cur.h.div_ceil(MAP_SAMPLING) * self.state.cur.w;
+            moves.extend_from_slice(&self.recent);
+            let known = moves.len();
+            let mut i = 0;
+            while i < moves.len() {
+                let score = self.score_map(moves[i], MAP_SAMPLING);
+                if score > best.0 {
+                    best = (score, i);
+                }
+                i += 1;
+                if i == known && best.0 * 8 < sampled * 7 {
+                    self.search_shapes(&mut moves);
                 }
             }
+            let s = &self.state;
+            let rows = (0..s.cur.h).step_by(MAP_SAMPLING);
+            let still = rows.flat_map(|y| s.cur.row(y).iter().zip(s.refs[0].row(y)));
+            let still = still.filter(|(a, b)| a == b).count();
+            useful = best.0 > still + sampled / 2;
         }
+        moves.swap(0, best.1);
+        self.score_map(moves[0], 1);
+        let s = &mut self.state;
         for (m, c) in s.map.iter_mut().zip(&self.majority) {
             *m = *c as u16;
         }
-        let m = Motion {
-            mapped: true,
-            ..Motion::default()
-        };
-        let wrong = |r: &&Rect| !same(&s.cur, &s.refs[0], **r, m, &s.map);
-        let left = self.changed.iter().filter(wrong).count();
-        if left * 10 < open * 9 {
-            s.entries.insert(0, m);
-            s.entries.truncate(MAX_ENTRIES);
+        for m in &mut moves {
+            m.mapped = true;
         }
+        let explains = |r: &Rect, m: Motion| same(&s.cur, &s.refs[0], *r, m, &s.map);
+        let left = self.changed.iter().filter(|r| !explains(r, moves[0]));
+        if left.count() * 10 >= open * 9 && !useful {
+            return;
+        }
+        let mut chosen = vec![moves[0]];
+        if moves.len() > 1 {
+            self.changed.retain(|r| {
+                !explains(r, moves[0])
+                    && !s
+                        .entries
+                        .iter()
+                        .any(|&m| same(&s.cur, &s.refs[m.reference as usize], *r, m, &s.map))
+            });
+            while chosen.len() < MAX_MAPPED {
+                let count = |m: Motion| self.changed.iter().filter(|r| explains(r, m)).count();
+                let mut most = (1, Motion::default());
+                for &m in &moves {
+                    let n = count(m);
+                    if n > most.0 {
+                        most = (n, m);
+                    }
+                }
+                if most.0 < 2 {
+                    break;
+                }
+                self.changed.retain(|r| !explains(r, most.1));
+                chosen.push(most.1);
+            }
+        }
+        for m in &chosen {
+            let m = Motion {
+                mapped: false,
+                ..*m
+            };
+            if m != Motion::default() {
+                self.recent.retain(|r| *r != m);
+                self.recent.insert(0, m);
+            }
+        }
+        self.recent.truncate(RECENT_MOTIONS);
+        s.entries.splice(0..0, chosen);
+        s.entries.truncate(MAX_ENTRIES);
+    }
+
+    /// Tells whether a quarter of the pixels changed to colours that were less
+    /// frequent before. A fade does this, but not a motion.
+    fn colours_differ(&mut self) -> bool {
+        let s = &self.state;
+        let sampled = s.cur.h.div_ceil(MAP_SAMPLING) * s.cur.w;
+        self.majority.fill(0);
+        for y in (0..s.cur.h).step_by(MAP_SAMPLING) {
+            for (&c, &p) in s.cur.row(y).iter().zip(s.refs[0].row(y)) {
+                let new = &mut self.majority[c as usize];
+                *new = new.wrapping_add(1);
+                let old = &mut self.majority[p as usize];
+                *old = old.wrapping_sub(1);
+            }
+        }
+        let mut more = 0;
+        for y in (0..s.cur.h).step_by(MAP_SAMPLING) {
+            for &c in s.cur.row(y) {
+                let n = core::mem::take(&mut self.majority[c as usize]) as i32;
+                more += n.max(0) as usize;
+            }
+        }
+        more * 4 > sampled
+    }
+
+    /// Finds the most frequent new colour of every old one for a motion of the
+    /// whole picture. Looks at every `step`th row and returns how many of its
+    /// pixels the result explains, less one for each colour.
+    fn score_map(&mut self, motion: Motion, step: usize) -> usize {
+        let s = &self.state;
+        let (w, h) = (s.cur.w as i32, s.cur.h as i32);
+        let (dx, dy) = (motion.dx as i32, motion.dy as i32);
+        let (x0, x1) = ((-dx).max(0), (w - dx).min(w));
+        let (y0, y1) = ((-dy).max(0), (h - dy).min(h));
+        self.majority.fill(0);
+        if x0 >= x1 {
+            return 0;
+        }
+        let rows = || {
+            (y0..y1).step_by(step).map(|y| {
+                let old = &s.refs[0].row((y + dy) as usize)[(x0 + dx) as usize..(x1 + dx) as usize];
+                old.iter()
+                    .zip(&s.cur.row(y as usize)[x0 as usize..x1 as usize])
+            })
+        };
+        let mut colours = 0;
+        for (&p, &c) in rows().flatten() {
+            let m = &mut self.majority[p as usize];
+            colours += (*m == 0) as usize;
+            if *m >> 16 == 0 {
+                *m = c as u32 | 1 << 16;
+            } else if *m as u16 == c {
+                *m = m.saturating_add(1 << 16) & 0xffff_0000 | c as u32;
+            } else {
+                *m -= 1 << 16;
+            }
+        }
+        if step == 1 {
+            return 0;
+        }
+        rows()
+            .flatten()
+            .filter(|&(&p, &c)| self.majority[p as usize] as u16 == c)
+            .count()
+            .saturating_sub(colours)
+    }
+
+    /// Searches for moved parts by comparing which neighbouring pixels are
+    /// equal. A change of all colours does not disturb this.
+    fn search_shapes(&mut self, moves: &mut Vec<Motion>) {
+        let s = &self.state;
+        let [cur, old] = self
+            .shapes
+            .get_or_insert_with(|| [Plane::new(s.cur.w, s.cur.h), Plane::new(s.cur.w, s.cur.h)]);
+        outline(&s.cur, cur);
+        outline(&s.refs[0], old);
+        self.search
+            .run(cur, old, &self.changed, SHAPE_RESULTS, moves);
     }
 
     /// Follows the most used motion to know where older references are.
@@ -370,6 +536,23 @@ impl Encoder {
         self.offsets[0] = (0, 0);
         for o in self.offsets.iter_mut().skip(1) {
             *o = (o.0 + dx, o.1 + dy);
+        }
+    }
+}
+
+/// Writes for each pixel to which of its neighbours it is equal.
+fn outline(src: &Plane, dst: &mut Plane) {
+    let last = src.h - 1;
+    for y in 0..src.h {
+        let below = src.row((y + 1).min(last));
+        let row = src.row(y);
+        let out = dst.row_mut(y);
+        for x in 0..src.w {
+            let (next, far) = ((x + 1).min(src.w - 1), (x + 2).min(src.w - 1));
+            out[x] = (row[x] == row[next]) as u16
+                | ((row[x] == below[x]) as u16) << 1
+                | ((row[x] == row[far]) as u16) << 2
+                | ((row[x] == below[next]) as u16) << 3;
         }
     }
 }

@@ -145,7 +145,7 @@ with 8 bit RGB. Level default, bytes per frame of the whole .rcv file:
 | Game Boy platform game 2 | 160x144 | rgb565 | yes | 75.0 |
 | Game Boy Color adventure game | 160x144 | rgb565 | yes | 41.2 |
 | GBA adventure game | 240x160 | rgb555 | yes | 188.9 |
-| SNES adventure game | 256x224 | rgb565 | yes | 323.1 |
+| SNES adventure game | 256x224 | rgb565 | yes | 310.5 |
 | NES platform game 1 | 256x240 | rgb555 | no | 49.9 |
 | NES platform game 2 | 256x240 | rgb555 | no | 88.5 |
 | NES platform game 3 | 256x240 | rgb555 | no | 83.7 |

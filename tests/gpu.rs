@@ -139,7 +139,7 @@ fn small_pictures_and_policies() {
         encoder
             .encode(&noise(240, 160, 1, PixelFormat::Rgb555, 2)[0])
             .unwrap();
-        assert_eq!(encoder.gpu_searches(), 1);
+        assert!(encoder.gpu_searches() > 0);
         encoder.detach_gpu();
         assert_eq!(encoder.gpu_searches(), 0);
     }

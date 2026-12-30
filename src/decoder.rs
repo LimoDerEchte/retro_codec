@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::config::dimensions_are_valid;
+use crate::frame::Change;
 use crate::motion::Motion;
 use crate::packet::{self, KEY_HEADER, SEQUENCE_MASK, SHORT_HEADER};
 use crate::range::RangeDecoder;
@@ -17,6 +18,7 @@ use core::fmt;
 pub struct Decoder {
     state: Option<State>,
     ready: bool,
+    change: Change,
     max_width: usize,
     max_height: usize,
 }
@@ -44,6 +46,7 @@ impl Decoder {
         Self {
             state: None,
             ready: false,
+            change: Change::Nothing,
             max_width: width,
             max_height: height,
         }
@@ -90,6 +93,8 @@ impl Decoder {
         Some(Frame {
             plane: &s.refs[0],
             format: s.config.format,
+            state: s,
+            change: self.change,
         })
     }
 
@@ -122,6 +127,7 @@ impl Decoder {
         }
         if kind == packet::REPEAT {
             s.sequence = sequence;
+            self.change = Change::Nothing;
             return Ok(());
         }
         let chain = packet::next_chain(s.chain, data, SHORT_HEADER);
@@ -129,6 +135,7 @@ impl Decoder {
         inter(s, &data[SHORT_HEADER..])?;
         s.sequence = sequence;
         s.chain = chain;
+        self.change = Change::Blocks;
         self.ready = true;
         Ok(())
     }
@@ -162,6 +169,7 @@ impl Decoder {
         s.push_reference();
         s.chain = packet::next_chain(0, data, KEY_HEADER);
         s.sequence = sequence;
+        self.change = Change::Everything;
         self.ready = true;
         Ok(())
     }

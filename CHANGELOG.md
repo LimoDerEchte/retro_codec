@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.1
+
+The bitstream did not change: 0.1.0 and 0.1.1 can read each other's packets.
+
+- `Encoder::encode_from` and `Frame::write_to` read and write 19 other colour formats,
+  listed in the module `layout`
+- `Frame::changes` returns the areas that differ from the previous picture
+- Smaller packets when the picture changes its brightness while it scrolls. Encoding takes
+  up to 8 % longer on level Fast, and up to 5 % on the others
+- Constructed pictures can no longer block the encoder for many seconds
+
 ## 0.1.0
 
 First release.

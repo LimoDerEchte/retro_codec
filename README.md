@@ -1,8 +1,8 @@
 # retro_codec
 
 RetroCodec is a lossless video codec for the frames of retro game consoles. It
-works directly on the 16 bit pixels (RGB555 or RGB565) that such consoles and
-their emulators produce.
+stores the 16 bit pixels (RGB555 or RGB565) that such consoles produce, and reads and
+writes RGBA, XRGB8888 and [other colour formats](#pixel-formats) directly.
 
 - **Lossless**: every pixel comes back unchanged.
 - **No added latency**: one frame in, one packet out. There is no lookahead, no
@@ -58,9 +58,13 @@ fn main() -> Result<(), retro_codec::Error> {
 }
 ```
 
-`encode_with_stride` takes buffers with gaps between the rows. The packet does not
-contain its own length, so a file or a byte stream needs a container that keeps
-the packet boundaries.
+`encode_with_stride` takes buffers with gaps between the rows. `encode_from` and
+`Frame::write_to` take other colour formats, see [Pixel formats](#pixel-formats).
+`Frame::changes` lists the areas that differ from the previous picture, so that only
+these have to be copied to a texture.
+
+The packet does not contain its own length, so a file or a byte stream needs a
+container that keeps the packet boundaries.
 
 There are two examples. In a clone of the repository:
 
@@ -97,9 +101,9 @@ so the level also decides the cost of decoding.
 
 | Level | Reference pictures | Method | Encoder memory | Decoder memory |
 |---|---|---|---|---|
-| `Fast` | 1 | one context table | 1.5 MB | 1.0 MB |
-| `Default` | 4 | three context tables | 3.3 MB | 2.8 MB |
-| `Max` | 16 | four context tables, mixed | 4.7 MB | 4.2 MB |
+| `Fast` | 1 | one context table | 1.6 MB | 1.0 MB |
+| `Default` | 4 | three context tables | 3.4 MB | 2.8 MB |
+| `Max` | 16 | four context tables, mixed | 4.9 MB | 4.2 MB |
 
 Memory is for 240x160 pixels and typical pictures. For pictures that compress badly
 the encoder needs some 100 KB more.
@@ -108,6 +112,10 @@ the encoder needs some 100 KB more.
 
 All times are for one core of a Ryzen 7 8845HS under Linux. The same measurement can
 differ by up to 20 % between two days, so compare only times from the same table.
+
+Sizes are those of version 0.1.1. The times were measured with 0.1.0. Both versions were
+then compared in turns with five recordings: 0.1.1 needs up to 8 % more time to encode on
+level Fast and up to 5 % on the others, and the same time to decode.
 
 ### Comparison with other codecs
 
@@ -118,9 +126,9 @@ compiled for `x86-64-v3`. All codecs were measured one after the other in the sa
 
 | Codec | Lossless | Bytes per frame | Encode | Decode |
 |---|---|---|---|---|
-| RetroCodec Max | yes | 144 | 0.46 | 0.32 |
-| RetroCodec Default | yes | 179 | 0.20 | 0.12 |
-| RetroCodec Fast | yes | 218 | 0.13 | 0.08 |
+| RetroCodec Max | yes | 142 | 0.46 | 0.32 |
+| RetroCodec Default | yes | 175 | 0.20 | 0.12 |
+| RetroCodec Fast | yes | 210 | 0.13 | 0.08 |
 | ZMBV | yes | 863 | 2.57 | 0.02 |
 | x264 veryfast, lossless, 5 bit RGB planes | yes | 1679 | 0.38 | 0.12 |
 | libaom realtime, cpu-used 6, 4:4:4 lossless | yes | 2824 | 3.10 | 0.26 |
@@ -132,9 +140,9 @@ Slowest 1 % of the frames, and keyframes:
 
 | Level | Encode p99 | Decode p99 | Average keyframe | Bytes per frame with only one keyframe |
 |---|---|---|---|---|
-| `Fast` | 0.89 ms | 0.67 ms | 4.6 KB | 180 |
-| `Default` | 1.24 ms | 1.11 ms | 4.1 KB | 141 |
-| `Max` | 3.79 ms | 3.67 ms | 3.6 KB | 112 |
+| `Fast` | 0.89 ms | 0.67 ms | 4.6 KB | 172 |
+| `Default` | 1.24 ms | 1.11 ms | 4.1 KB | 136 |
+| `Max` | 3.79 ms | 3.67 ms | 3.6 KB | 109 |
 
 How far these numbers can be trusted:
 
@@ -169,7 +177,7 @@ each for Fast / Default / Max:
 | NES platform game 1 | 256x240 | 91 / 49 / 37 | 959 / 681 / 606 | 0.1 / 0 / 0 % |
 | NES platform game 2 | 256x240 | 135 / 87 / 62 | 1860 / 923 / 720 | 0.8 / 0.4 / 0.1 % |
 | NES platform game 3 | 256x240 | 121 / 83 / 64 | 1212 / 939 / 791 | 0.4 / 0.2 / 0.2 % |
-| SNES adventure game | 256x224 | 428 / 322 / 255 | 4041 / 3030 / 2547 | 12.0 / 3.7 / 1.7 % |
+| SNES adventure game | 256x224 | 410 / 309 / 246 | 4041 / 3030 / 2547 | 11.7 / 3.3 / 1.3 % |
 
 Average and p99 time in ms per frame:
 
@@ -192,16 +200,17 @@ programs.
 
 - The slowest frame of the SNES recording took 8.5 ms to encode and 8.6 ms to decode
   on level Max. Together this is about one frame at 60 frames per second.
-- A change of brightness is cheap in a still picture, but not while the picture
-  scrolls. This causes the largest packets between keyframes of the SNES recording.
+- A change of brightness is cheap, also while the picture scrolls, as long as each
+  old colour becomes one new colour and the picture has no more than about 250 colours.
+  Transparent layers over a moving background need large packets.
 - Games with noisy pictures, 3D graphics or video sequences were not measured and
   will need more.
 - Random noise takes slightly more than its bits: a frame with 240x160 pixels in
   RGB555 needs about 72 KB. It took 5, 7 and 28 ms to encode and 5, 7 and 32 ms to
   decode for Fast, Default and Max.
-- Pictures can be constructed for which the search of the encoder is much slower.
-  One with 1024x1024 pixels took over 20 seconds. If others can choose the
-  pictures you encode, use a time limit or small pictures.
+- Pictures can be constructed for which the search of the encoder is slower. One with
+  1024x1024 pixels took 0.3 seconds on level Fast. Version 0.1.0 needed over 20 seconds
+  for it, so use at least 0.1.1 if others can choose the pictures you encode.
 
 `cargo bench` measures synthetic pictures. They allow comparing machines, but say
 nothing about the size of real recordings.
@@ -358,13 +367,40 @@ accepts the packet that follows the last decoded one.
 
 ## Pixel formats
 
-The codec stores `Rgb555` and `Rgb565`. The module `convert` handles these layouts:
+The codec stores `Rgb555` and `Rgb565`. `Encoder::encode_from` and `Frame::write_to`
+convert other formats without a second buffer:
 
-| Layout | To the codec | From the codec |
+```rust
+use retro_codec::layout::{Bytes, Packed32};
+use retro_codec::{Config, Decoder, Encoder};
+
+fn main() -> Result<(), retro_codec::Error> {
+    let screen = vec![0x00ff_8000_u32; 240 * 160];
+    let mut encoder = Encoder::new(Config::new(240, 160))?;
+    let packet = encoder.encode_from(Packed32::Xrgb8888, &screen, 240)?;
+
+    let mut decoder = Decoder::new();
+    let mut texture = vec![0u8; 240 * 160 * 4];
+    decoder.decode(packet)?.write_to(Bytes::Rgba, &mut texture, 240 * 4)?;
+    Ok(())
+}
+```
+
+| Buffer | Type | Formats |
 |---|---|---|
-| 8 bit RGBA, BGRA, XRGB8888 | loses the lower 3 bits per channel, 2 for green with `Rgb565` | no loss |
-| 0RGB1555 | no loss, the highest bit is ignored | no loss from `Rgb555`; `Rgb565` loses 1 bit of green |
-| RGB565 | no conversion needed | no conversion needed |
+| `[u8]` | `Bytes` | `Rgba`, `Bgra`, `Argb`, `Abgr`, `Rgb`, `Bgr` |
+| `[u16]` | `Packed16` | `Argb1555`, `Abgr1555`, `Xrgb1555`, `Xbgr1555`, `Rgba5551`, `Rgb565`, `Bgr565` |
+| `[u32]` | `Packed32` | `Argb8888`, `Abgr8888`, `Rgba8888`, `Bgra8888`, `Xrgb8888`, `Xbgr8888` |
+
+The module `layout` tells which of them libretro, OpenGL, Vulkan, Java and others use.
+For a picture of 240x160 pixels the conversion took 0.03 ms or less. The module `convert`
+has functions for single buffers.
+
+| Conversion | To the codec | From the codec |
+|---|---|---|
+| 8 bit per channel | loses the lower 3 bits per channel, 2 for green with `Rgb565`, and alpha | no loss |
+| 5 bit per channel | no loss, apart from the alpha bit | no loss from `Rgb555`; `Rgb565` loses 1 bit of green |
+| 6 bit green | `Rgb555` loses 1 bit of green | no loss |
 
 XRGB8888, RGB565 and 0RGB1555 are the three formats of libretro cores. If a core
 delivers XRGB8888 for a console with 15 bit colours, the lower bits usually carry

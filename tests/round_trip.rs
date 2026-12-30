@@ -125,3 +125,26 @@ fn fading_is_found() {
         }
     }
 }
+
+#[test]
+fn fading_while_scrolling_is_found() {
+    let (w, h) = (256, 224);
+    let map = common::game(w + 64, h + 64, 1, PixelFormat::Rgb555, 5).remove(0);
+    let frames: Vec<Vec<u16>> = (0..24)
+        .map(|t| {
+            let level = 24 - t as u16;
+            (0..w * h)
+                .map(|i| {
+                    let p = map[(i / w + t) * (w + 64) + i % w + 2 * t];
+                    let dim = |shift: u16| ((p >> shift & 31) * level / 24) << shift;
+                    dim(10) | dim(5) | dim(0)
+                })
+                .collect()
+        })
+        .collect();
+    for level in LEVELS {
+        let packets = check(&frames, Config::new(w, h).level(level));
+        let largest = packets[1..].iter().map(Vec::len).max().unwrap();
+        assert!(largest < packets[0].len() / 2, "{level:?} {largest}");
+    }
+}

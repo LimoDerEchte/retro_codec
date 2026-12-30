@@ -31,6 +31,9 @@ const Y_FACTOR: u32 = 0x85EB_CA77;
 const BUCKET_FACTOR: u32 = 0x2545_F491;
 pub(crate) const BUCKETS: usize = 1024;
 const MAX_EQUAL_BLOCKS: u32 = 8;
+/// Bounds the time of a search for constructed pictures. Pictures without
+/// deliberate collisions stay far below it.
+const MAX_CHAIN: u32 = 64;
 const END: u16 = u16::MAX;
 
 const fn square(a: u32) -> u32 {
@@ -70,7 +73,7 @@ impl BlockTable {
     }
 
     /// Leaves out partial blocks, single coloured blocks, and blocks of which
-    /// there are already eight equal ones.
+    /// there are already eight equal ones or whose bucket is full.
     pub fn build(&mut self, cur: &Plane, blocks: &[Rect]) {
         self.filter.fill(0);
         self.heads.fill(END);
@@ -98,12 +101,13 @@ impl BlockTable {
             }
             let (b, bit) = bucket(hash);
             self.filter[b] |= 1 << bit;
-            let (mut next, mut equal) = (self.heads[b], 0);
+            let (mut next, mut equal, mut chain) = (self.heads[b], 0, 0);
             while let Some(e) = self.entries.get(next as usize) {
                 equal += (e.hash == hash) as u32;
+                chain += 1;
                 next = e.next;
             }
-            if equal >= MAX_EQUAL_BLOCKS {
+            if equal >= MAX_EQUAL_BLOCKS || chain >= MAX_CHAIN {
                 continue;
             }
             self.entries.push(Entry {
@@ -339,5 +343,36 @@ mod tests {
         let offsets: Vec<_> = out.iter().map(|m| (m.dx, m.dy)).collect();
         assert_eq!(offsets, [(2, 0), (-1, 0), (0, -1), (0, 1)]);
         assert!(votes.touched.is_empty() && votes.counts.iter().all(|&c| c == 0));
+    }
+
+    #[test]
+    fn deliberate_collisions_are_limited() {
+        let (w, h) = (1024, 128);
+        let mut cur = Plane::new(w, h);
+        let mut blocks = Vec::new();
+        for i in 0..w * h / 64 {
+            let (x, y) = (i % 128 * 8, i / 128 * 8);
+            let o = cur.at(x, y);
+            cur.px[o] = i as u16 + 1;
+            // The hash is linear, so the last pixel can steer it.
+            let last = X_FACTOR
+                .wrapping_pow(7)
+                .wrapping_mul(Y_FACTOR.wrapping_pow(7));
+            let p = (0..=u16::MAX)
+                .find(|&p| bucket((i as u32 + 1).wrapping_add(last.wrapping_mul(p as u32))).0 == 7);
+            let o = cur.at(x + 7, y + 7);
+            cur.px[o] = p.unwrap();
+            blocks.push(Rect { x, y, w: 8, h: 8 });
+        }
+        let mut table = BlockTable::new();
+        table.build(&cur, &blocks);
+        assert!(
+            table
+                .heads
+                .iter()
+                .enumerate()
+                .all(|(b, &e)| (e == END) == (b != 7))
+        );
+        assert_eq!(table.entries.len(), MAX_CHAIN as usize);
     }
 }
