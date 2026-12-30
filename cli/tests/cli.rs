@@ -734,7 +734,7 @@ fn has_ffmpeg() -> bool {
         return true;
     }
     assert!(
-        std::env::var_os("RETRO_CODEC_REQUIRE_FFMPEG").is_none(),
+        std::env::var_os("RETRO_CODEC_REQUIRE_FFMPEG").is_none_or(|v| v.is_empty()),
         "ffmpeg is missing"
     );
     eprintln!("skipped, ffmpeg and ffprobe are not installed");
@@ -748,7 +748,7 @@ fn has_x264() -> bool {
         .unwrap();
     let found = String::from_utf8_lossy(&output.stdout).contains("libx264rgb");
     assert!(
-        found || std::env::var_os("RETRO_CODEC_REQUIRE_FFMPEG").is_none(),
+        found || std::env::var_os("RETRO_CODEC_REQUIRE_FFMPEG").is_none_or(|v| v.is_empty()),
         "libx264rgb is missing"
     );
     if !found {
