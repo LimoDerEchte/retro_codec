@@ -1,0 +1,105 @@
+name: Publish
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only test the upload, publish nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  token:
+    name: Look for the crates.io token
+    runs-on: ubuntu-latest
+    outputs:
+      present: ${{ steps.look.outputs.present }}
+    steps:
+      - id: look
+        env:
+          TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::The secret CARGO_REGISTRY_TOKEN is not set, publishing is skipped."
+          fi
+
+  ci:
+    needs: token
+    if: needs.token.outputs.present == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish to crates.io
+    needs: [token, ci]
+    if: needs.token.outputs.present == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Compare the tag with the versions in both Cargo.toml
+        if: github.ref_type == 'tag'
+        run: |
+          for package in retro_codec retro_codec_cli; do
+            version=$(cargo metadata --no-deps --format-version 1 | jq -r --arg name "$package" '.packages[] | select(.name == $name) | .version')
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match version $version of $package."
+              exit 1
+            fi
+          done
+      - name: Allow a manual start only on the default branch
+        if: github.ref_type != 'tag' && !inputs.dry_run
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]; then
+            echo "::error::Start this workflow on a version tag or on $DEFAULT_BRANCH, not on $GITHUB_REF_NAME."
+            exit 1
+          fi
+      - name: Dry run
+        if: inputs.dry_run
+        run: cargo publish --workspace --dry-run
+      # The library comes first, because the tool depends on it. A version that is on
+      # crates.io already is skipped, so this can be started again after a failure.
+      - name: Publish
+        if: ${{ !inputs.dry_run }}
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        shell: bash
+        run: |
+          is_published() {
+            local status
+            status=$(curl -sS --retry 5 --retry-all-errors -o "$RUNNER_TEMP/index.txt" -w '%{http_code}' "https://index.crates.io/re/tr/$1")
+            case "$status" in
+              200) jq -e -s --arg version "$2" 'any(.[]; .vers == $version)' "$RUNNER_TEMP/index.txt" > /dev/null ;;
+              404 | 410 | 451) return 1 ;;
+              *) echo "::error::crates.io answers with status $status."; exit 1 ;;
+            esac
+          }
+          for package in retro_codec retro_codec_cli; do
+            version=$(cargo metadata --no-deps --format-version 1 | jq -r --arg name "$package" '.packages[] | select(.name == $name) | .version')
+            if is_published "$package" "$version"; then
+              echo "::notice::$package $version is on crates.io already."
+              continue
+            fi
+            cargo publish -p "$package"
+            for _ in {1..30}; do
+              if is_published "$package" "$version"; then
+                break
+              fi
+              sleep 10
+            done
+          done
