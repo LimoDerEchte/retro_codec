@@ -18,6 +18,7 @@ jobs:
   lint:
     name: Format, lints, docs
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,6 +34,7 @@ jobs:
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -52,6 +54,7 @@ jobs:
   cli:
     name: Command line tool (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -68,6 +71,7 @@ jobs:
       # Without ffmpeg the tests that need it are skipped, only Linux insists on it.
       - name: Install ffmpeg
         if: matrix.ffmpeg
+        timeout-minutes: 5
         continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
         run: ${{ matrix.ffmpeg }}
       - run: rustup toolchain install stable --profile minimal
@@ -82,6 +86,7 @@ jobs:
   gpu:
     name: Test (Vulkan and OpenGL in software)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     env:
       # A backend that cannot be used is an error instead of a skipped test.
       RETRO_CODEC_REQUIRE_GPU: 1
@@ -91,6 +96,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Mesa lavapipe and llvmpipe
+        timeout-minutes: 5
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libegl1 libgles2 libgl1-mesa-dri
@@ -108,6 +114,7 @@ jobs:
   identical-packets:
     name: Test (${{ matrix.target }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -124,6 +131,7 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.packages }}
+        timeout-minutes: 5
       - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
       - run: cargo test --release --target ${{ matrix.target }}
       - run: cargo test --release --target ${{ matrix.target }} --features 3d --test mode_3d
@@ -133,6 +141,7 @@ jobs:
   check:
     name: Check (${{ matrix.target }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -161,6 +170,7 @@ jobs:
   msrv:
     name: Oldest supported Rust
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -183,6 +193,7 @@ jobs:
   package:
     name: Packages
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:

@@ -21,6 +21,7 @@ jobs:
   token:
     name: Look for the crates.io token
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       present: ${{ steps.look.outputs.present }}
     steps:
@@ -45,6 +46,7 @@ jobs:
     needs: [token, ci]
     if: needs.token.outputs.present == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
