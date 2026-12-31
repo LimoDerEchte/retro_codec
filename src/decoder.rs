@@ -8,7 +8,7 @@ use crate::motion::Motion;
 use crate::packet::{self, KEY_HEADER, SEQUENCE_MASK, SHORT_HEADER};
 use crate::range::RangeDecoder;
 use crate::state::State;
-use crate::{Config, Error, Frame, MAX_DIMENSION};
+use crate::{Error, Frame, MAX_DIMENSION};
 use core::fmt;
 
 /// Turns packets back into frames.
@@ -40,8 +40,8 @@ impl Decoder {
     /// with [`Error::SizeLimitExceeded`].
     ///
     /// Memory is allocated when a keyframe with a correct checksum arrives, and
-    /// depends only on its size and level. For 1024x1024 pixels this is up to
-    /// 43 MB.
+    /// depends only on its size, level and mode. For 1024x1024 pixels this is up to
+    /// 43 MB, or 51 MB in the 3D mode.
     pub fn with_max_size(width: usize, height: usize) -> Self {
         Self {
             state: None,
@@ -144,9 +144,9 @@ impl Decoder {
         if data.len() < KEY_HEADER {
             return Err(Error::Truncated);
         }
-        let (level, format) = packet::unpack_settings(data[1]).ok_or(Error::InvalidHeader)?;
         let width = u16::from_le_bytes([data[2], data[3]]) as usize;
         let height = u16::from_le_bytes([data[4], data[5]]) as usize;
+        let config = packet::unpack_settings(data[1], width, height).ok_or(Error::InvalidHeader)?;
         if !dimensions_are_valid(width, height) {
             return Err(Error::InvalidHeader);
         }
@@ -156,7 +156,6 @@ impl Decoder {
         if width > self.max_width || height > self.max_height {
             return Err(Error::SizeLimitExceeded);
         }
-        let config = Config::new(width, height).level(level).format(format);
         self.ready = false;
         if self.state.as_ref().is_some_and(|s| s.config != config) {
             // Frees the old state before the new one is allocated.
@@ -203,7 +202,7 @@ impl fmt::Debug for Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Encoder, Level, PixelFormat};
+    use crate::{Config, Encoder, Level, PixelFormat};
     use alloc::vec::Vec;
 
     fn reseal(p: &mut [u8], chain: u32) {
@@ -226,12 +225,20 @@ mod tests {
             (r >> 20) as usize & 0xff_ffff
         };
         let (w, h) = (75, 53);
-        for level in [Level::Fast, Level::Default, Level::Max] {
-            for format in [PixelFormat::Rgb555, PixelFormat::Rgb565] {
-                let config = Config::new(w, h)
+        let configs = [Level::Fast, Level::Default, Level::Max].map(|level| {
+            [PixelFormat::Rgb555, PixelFormat::Rgb565].map(|format| {
+                Config::new(w, h)
                     .level(level)
                     .format(format)
-                    .keyframe_interval(0);
+                    .keyframe_interval(0)
+            })
+        });
+        for config in configs.into_iter().flatten() {
+            for config in [
+                config,
+                #[cfg(feature = "3d")]
+                config.enable_3d(),
+            ] {
                 let mut e = Encoder::new(config).unwrap();
                 let packets: Vec<Vec<u8>> = (0..6)
                     .map(|t| {

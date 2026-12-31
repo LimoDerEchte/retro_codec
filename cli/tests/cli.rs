@@ -212,7 +212,7 @@ fn raw_layouts_come_back_exactly() {
         ("rgba", with_alpha(&zeros, 255, false), "rgb555"),
         ("bgra", with_alpha(&repeat, 255, true), "rgb555"),
     ];
-    for level in ["fast", "default", "max"] {
+    for level in ["fast", "default", "max", "fast --3d", "max --3d"] {
         for (layout, data, stored) in &cases {
             folder.write("in", data);
             let encode = encode_line(layout);
@@ -333,6 +333,22 @@ fn pipes_with_a_name() {
         .code(1)
         .says("is not a normal file");
     assert_eq!(folder.names(), ["a.rcv", "in"]);
+}
+
+#[test]
+fn the_3d_mode_is_only_used_on_request() {
+    let folder = Folder::new("3d");
+    folder.write("in", &words(&pictures(8)));
+    let encode = encode_line("rgb555le");
+    folder.run(&format!("{encode} in normal.rcv")).ok();
+    folder.run(&format!("{encode} --3d in 3d.rcv")).ok();
+    for (name, mode) in [("normal.rcv", "no"), ("3d.rcv", "yes")] {
+        let text = String::from_utf8(folder.run(&format!("info {name}")).ok().out).unwrap();
+        assert!(
+            text.contains(&format!("3D mode          {mode}\n")),
+            "{text}"
+        );
+    }
 }
 
 #[test]

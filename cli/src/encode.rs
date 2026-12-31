@@ -63,10 +63,11 @@ fn attempt(
     start: Instant,
 ) -> Result<Attempt, Failure> {
     let (width, height, layout) = (input.width, input.height, input.layout);
-    let config = Config::new(width, height)
+    let mut config = Config::new(width, height)
         .level(o.level)
         .format(format)
         .keyframe_interval(o.keyframes);
+    config.enable_3d = o.enable_3d;
     let mut encoder = Encoder::new(config).map_err(|e| format!("{width}x{height} pixels: {e}"))?;
     #[cfg(feature = "gpu")]
     if o.gpu {

@@ -10,9 +10,11 @@ mod fast;
 mod history;
 mod mixed;
 mod squash;
+#[cfg(feature = "3d")]
+mod texture;
 
 use crate::range::BitCoder;
-use crate::{Level, PixelFormat};
+use crate::{Config, Level};
 use alloc::vec;
 use alloc::vec::Vec;
 use mixed::{INPUTS, UNUSED};
@@ -92,15 +94,19 @@ pub(crate) struct Model {
     tree: Vec<u32>,
     tree_ctx: Vec<u32>,
     tree_weights: Vec<[i32; 4]>,
+    #[cfg(feature = "3d")]
+    texture: Option<texture::Texture>,
 }
 
 impl Model {
-    pub fn new(level: Level, format: PixelFormat) -> Self {
-        let order = colour::bit_order(format);
+    pub fn new(config: &Config) -> Self {
+        let level = config.level;
+        let order = colour::bit_order(config.format);
+        let larger = 2 * config.is_3d() as u32;
         let (used, slots) = match level {
-            Level::Fast => (1, 1 << 15),
-            Level::Default => (3, 1 << 16),
-            Level::Max => (4, 1 << 16),
+            Level::Fast => (1, 1 << (15 + larger)),
+            Level::Default => (3, 1 << (16 + larger)),
+            Level::Max => (4, 1 << (16 + larger)),
         };
         let direct = level == Level::Default;
         let mixed = level == Level::Max;
@@ -117,6 +123,10 @@ impl Model {
             tree: vec![0; 1 << order.len()],
             tree_ctx: vec![0; size(mixed, 3 << 14)],
             tree_weights: vec![[0; 4]; size(mixed, order.len())],
+            #[cfg(feature = "3d")]
+            texture: config
+                .is_3d()
+                .then(|| texture::Texture::new(level, config.format)),
         };
         m.reset();
         m
@@ -142,6 +152,10 @@ impl Model {
         self.tree.fill(HALF);
         self.tree_ctx.fill(HALF);
         self.tree_weights.fill([(1 << 16) * 4 / 10; 4]);
+        #[cfg(feature = "3d")]
+        if let Some(t) = &mut self.texture {
+            t.reset();
+        }
     }
 
     /// Codes the pixels of `run`. A decoder writes them to `run.cur`.

@@ -152,6 +152,7 @@ impl Model {
                     rank += 1;
                 }
                 if result == NONE {
+                    let p = if INTER { p } else { nw };
                     result = self.colour::<C, false>(rc, actual, [w, n, p]);
                 }
                 if INTER {

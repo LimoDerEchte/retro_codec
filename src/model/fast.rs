@@ -78,6 +78,7 @@ impl Model {
                 dead[i] = c;
             }
             if result == NONE {
+                let p = if INTER { p } else { nw };
                 result = self.colour::<C, false>(rc, actual, [w, n, p]);
             }
             line[x] = result as u16;

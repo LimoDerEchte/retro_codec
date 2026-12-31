@@ -36,6 +36,7 @@ retro-codec decode recording.rcv back.mkv
 ```text
 Size             240x160
 Pixel format     rgb555
+3D mode          no
 Frame rate       23891/400 (59.7275)
 Frames           3584
 Duration         60.006 s
@@ -77,6 +78,8 @@ A file name that begins with `-` needs `--` before it.
 
 - `--level fast|default|max`: all levels are lossless. Slower ones make smaller files
   that also need more time to decode.
+- `--3d`: smaller files for consoles that draw 3D graphics without texture filters, like
+  the Nintendo DS. Needs more time. Versions up to 0.1.2 cannot decode these files.
 - `--raw <LAYOUT>`: raw frames without header or gaps as `rgb555le`, `rgb565le`,
   `rgb24`, `rgba` or `bgra`. `encode` also needs `--size` and `--fps`.
 - `--fps <RATE>`: `60`, `60000/1001` or `59.7275`, always taken exactly as written.

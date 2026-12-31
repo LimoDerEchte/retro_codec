@@ -1,7 +1,7 @@
 # RetroCodec bitstream
 
 This document describes bitstream version 2 completely enough to write another
-decoder. The encoder is free in its decisions, see [Encoder](#encoder).
+decoder. It includes the optional [3D mode](#3d-mode), which has the version number 3. The encoder is free in its decisions, see [Encoder](#encoder).
 
 ## Contents
 
@@ -17,8 +17,9 @@ decoder. The encoder is free in its decisions, see [Encoder](#encoder).
 10. [Level Fast](#level-fast)
 11. [Level Default](#level-default)
 12. [Level Max](#level-max)
-13. [Encoder](#encoder)
-14. [Example](#example)
+13. [3D mode](#3d-mode)
+14. [Encoder](#encoder)
+15. [Example](#example)
 
 ## Conventions
 
@@ -74,7 +75,7 @@ number. The sequence number grows by one with every packet of any type, modulo
 | Byte | Content |
 |---|---|
 | 0 | type and sequence number |
-| 1 | bits 3 to 7: version, always 2; bit 2: pixel format, 0 = RGB555, 1 = RGB565; bits 0 and 1: level, 0 = Fast, 1 = Default, 2 = Max, 3 = reject |
+| 1 | bits 3 to 7: version, 2, or 3 for the [3D mode](#3d-mode), otherwise reject; bit 2: pixel format, 0 = RGB555, 1 = RGB565; bits 0 and 1: level, 0 = Fast, 1 = Default, 2 = Max, 3 = reject |
 | 2..4 | width, 1 to 1024 |
 | 4..6 | height, 1 to 1024 |
 | 6..8 | CRC |
@@ -640,6 +641,68 @@ for bit number i with its node:
 ```
 
 `A` and `B` are the constants of the [colour history](#colour-history).
+
+## 3D mode
+
+A key packet with version 3 switches the 3D mode on, one with version 2 switches it
+off. A decoder without support for it rejects version 3. Everything is as described
+above, except for two differences:
+
+1. The history tables have four times as many slots: 2^17 on level Fast, 2^18 on
+   levels Default and Max.
+2. All levels, also Max, code the explicit colour as follows.
+
+`N` is the number of contexts: 5 on levels Fast and Default, 8 on level Max. There are
+`N` arrays `T[k]` with 65536 counters each, which start as `HALF`, and for each of the
+15 or 16 bits a vector `V` of nine signed 32 bit weights, which all start as 13107.
+`colour_tree` is used as well.
+
+`z` is `p` in an inter packet and `nw` in a key packet. `five(c)` are the upper five
+bits of red, green and blue of a colour. The function
+
+```text
+mean(c, d, s) = r << 10 | g << 5 | b      with each channel (five(c) + five(d)) >> s
+```
+
+gives the contexts, as `u32`:
+
+| k | Context `x[k]` |
+|---|---|
+| 0 | `w` |
+| 1 | `mean(w, z, 2)` |
+| 2 | `z` |
+| 3 | `mean(w, n, 2)` |
+| 4 | `mean(w, n, 3) << 15 \| mean(z, z, 3)` |
+| 5 | `n` |
+| 6 | `mean(n, z, 2)` |
+| 7 | `w << 16 \| n` |
+
+The bits are read in the same [order](#explicit-colour) as always, in groups of four.
+In RGB555 the last group has three bits.
+
+```text
+key[k] = (x[k] + 1) * A                          for k in 0..N
+node = 1
+for bit number i:
+    M = 2 if N == 5 and i >= 12, otherwise N
+    if i % 4 == 0:
+        line[k] = ((key[k] ^ node) * B) >> 48, with the lower 4 bits set to 0
+        part = 1
+    c0 = colour_tree[node]
+    ck = T[k][line[k] + part]                    for k in 0..M
+    st = stretch(c0), stretch(ck for k in 0..M)
+    dot = sum of (V[i][j] >> 2) * st[j]          for j in 0..=M, wraps at 32 bits
+    P = clamp(squash(dot >> 14), 24, 65512)
+    b = bit(P)
+    err = (b * 65536 - P) >> 2
+    V[i][j] = clamp(V[i][j] + (st[j] * err >> 11), -131072, 131072)     for j in 0..=M
+    adapt(ck, b, 30)                             for k in 0..M
+    adapt(c0, b, 60)
+    node = node * 2 + b
+    part = part * 2 + b
+```
+
+`stretch` and `squash` are those of [level Max](#logistic-functions).
 
 ## Encoder
 

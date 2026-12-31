@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+Packets without the new mode did not change.
+
+- Optional feature `3d`: `Config::enable_3d` switches on a mode for consoles that draw 3D
+  graphics without texture filters, like the Nintendo DS. Packets of such pictures are
+  8 to 30 % smaller on level Fast. The keyframes have version 3, which decoders without
+  the feature reject
+
 ## 0.1.2
 
 The bitstream did not change.

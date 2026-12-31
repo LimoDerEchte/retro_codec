@@ -49,6 +49,9 @@
 //! - `gpu`: adds the module `gpu`, which moves the motion search of the encoder to
 //!   a graphics card. It is faster only for pictures much larger than those of
 //!   retro consoles. Needs `std`, the crate `wgpu` and Rust 1.87.
+//! - `3d`: adds `Config::enable_3d`, a mode for consoles that draw 3D graphics without
+//!   texture filters, like the Nintendo DS. Encoder and decoder both need the feature.
+//!   It adds no dependencies.
 //! - `async`: adds `AsyncEncoder` and `AsyncDecoder`, which work in the background of a
 //!   tokio runtime. Needs `std` and the crate `tokio`.
 #![no_std]
@@ -72,6 +75,8 @@ pub mod gpu;
 pub mod layout;
 mod model;
 mod motion;
+#[cfg(feature = "3d")]
+mod near;
 mod packet;
 mod plane;
 mod range;

@@ -46,6 +46,7 @@ jobs:
       - run: cargo test
       - run: cargo test --release
       - run: cargo test --release --features async --lib --test background
+      - run: cargo test --release --features 3d
       - run: cargo check --lib --features gpu
 
   cli:
@@ -125,6 +126,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.packages }}
       - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
       - run: cargo test --release --target ${{ matrix.target }}
+      - run: cargo test --release --target ${{ matrix.target }} --features 3d --test mode_3d
       # The other tests of the tool start the built program, which QEMU cannot do here.
       - run: cargo test --release --target ${{ matrix.target }} -p retro_codec_cli --bins
 
@@ -152,6 +154,7 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
       - run: cargo check --lib --no-default-features --target ${{ matrix.target }}
+      - run: cargo check --lib --features 3d --target ${{ matrix.target }}
       - if: matrix.gpu
         run: cargo check --lib --features gpu --target ${{ matrix.target }}
 
@@ -170,6 +173,7 @@ jobs:
           rustup default "$msrv"
       - run: cargo check --lib
       - run: cargo check --lib --features async
+      - run: cargo check --lib --features 3d
       - run: cargo check -p retro_codec_cli
       - name: Install the oldest version for the feature gpu
         run: rustup toolchain install 1.87 --profile minimal

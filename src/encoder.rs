@@ -5,6 +5,8 @@
 use crate::frame::check_buffer;
 use crate::layout::Layout;
 use crate::motion::{Motion, mismatches, same};
+#[cfg(feature = "3d")]
+use crate::near::NearSearch;
 use crate::packet::{self, KEY_HEADER, SEQUENCE_MASK, SHORT_HEADER};
 use crate::plane::{Plane, Rect};
 use crate::range::RangeEncoder;
@@ -48,6 +50,8 @@ pub struct Encoder {
     /// Per old colour the most frequent new colour and above it a count.
     majority: Vec<u32>,
     shapes: Option<[Plane; 2]>,
+    #[cfg(feature = "3d")]
+    near: Option<NearSearch>,
     out: Vec<u8>,
 }
 
@@ -69,6 +73,8 @@ impl Encoder {
             recent: Vec::new(),
             majority: vec![0; 1 << 16],
             shapes: None,
+            #[cfg(feature = "3d")]
+            near: config.is_3d().then(NearSearch::new),
             out: Vec::new(),
         })
     }
@@ -199,8 +205,7 @@ impl Encoder {
         s.reset();
         self.offsets.fill((0, 0));
         self.out.push(packet::KEY << 6 | s.sequence);
-        self.out
-            .push(packet::pack_settings(s.config.level, s.config.format));
+        self.out.push(packet::pack_settings(&s.config));
         self.out
             .extend_from_slice(&(s.config.width as u16).to_le_bytes());
         self.out
@@ -291,8 +296,17 @@ impl Encoder {
             }
         }
         self.recent.truncate(RECENT_MOTIONS);
-        if open * 5 > s.modes.len() {
+        let blocks = s.modes.len();
+        #[cfg(feature = "3d")]
+        let changed = self.near.is_some().then(|| self.changed.clone());
+        if open * 5 > blocks {
             self.try_map(open);
+        }
+        #[cfg(feature = "3d")]
+        if let (Some(near), Some(changed)) = (&mut self.near, changed) {
+            if open * 16 > blocks {
+                near.improve(&mut self.state, &changed, &mut self.candidates);
+            }
         }
     }
 

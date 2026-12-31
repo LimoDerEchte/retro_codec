@@ -23,6 +23,10 @@ impl Model {
         v: u32,
         [w, n, p]: [u32; 3],
     ) -> u32 {
+        #[cfg(feature = "3d")]
+        if let Some(t) = &mut self.texture {
+            return t.code(rc, &self.tables, &mut self.tree, self.order, v, [w, n, p]);
+        }
         let mut node = 1usize;
         let keys = [w, n, p].map(|c| (c as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let order = self.order;

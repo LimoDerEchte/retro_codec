@@ -270,3 +270,12 @@ fn application_loop_recovers_with_requests() {
     // Each loss costs the lost frame and the one that reveals it.
     assert_eq!((shown, keys), (72, 5));
 }
+
+#[test]
+#[cfg(not(feature = "3d"))]
+fn three_d_mode_needs_its_feature() {
+    let mut e = Encoder::new(Config::new(16, 16)).unwrap();
+    let mut p = e.encode(&[1; 256]).unwrap().to_vec();
+    p[1] = p[1] & 7 | 3 << 3;
+    assert_eq!(Decoder::new().decode(&p).unwrap_err(), Error::InvalidHeader);
+}

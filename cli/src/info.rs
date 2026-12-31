@@ -10,17 +10,24 @@ use crate::stored;
 use std::ffi::OsStr;
 use std::fmt::Write;
 
+/// Version number in the keyframes of the 3D mode.
+const VERSION_3D: u8 = 3;
+
 pub fn run(path: &OsStr) -> Result<u8, Failure> {
     let mut file = stored::open(path)?;
     let header = *file.header();
     let (mut frames, mut keyframes, mut largest) = (0u64, 0u64, 0);
     let mut fills = Vec::new();
     let mut reduced = None;
+    let mut three_d = false;
     let damage = loop {
         match file.next() {
             Ok(Record::Packet(packet)) => {
                 frames += 1;
-                keyframes += u64::from(retro_codec::is_keyframe(packet));
+                if retro_codec::is_keyframe(packet) {
+                    keyframes += 1;
+                    three_d |= packet.get(1).is_some_and(|b| b >> 3 == VERSION_3D);
+                }
                 largest = largest.max(packet.len());
             }
             Ok(Record::Fill(fill)) => {
@@ -44,6 +51,7 @@ pub fn run(path: &OsStr) -> Result<u8, Failure> {
     };
     line("Size", format!("{}x{}", header.width, header.height));
     line("Pixel format", name(header.format).into());
+    line("3D mode", if three_d { "yes" } else { "no" }.into());
     line("Frame rate", header.rate.to_string());
     line("Frames", frames.to_string());
     line("Duration", format!("{seconds:.3} s"));

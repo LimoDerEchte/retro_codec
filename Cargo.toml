@@ -1,6 +1,6 @@
 [package]
 name = "retro_codec"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Lossless, zero latency video codec for the RGB555 and RGB565 frames of retro game consoles"
@@ -26,6 +26,7 @@ include = [
 members = ["cli"]
 
 [features]
+3d = []
 gpu = ["dep:wgpu"]
 async = ["dep:tokio"]
 
@@ -45,6 +46,10 @@ missing_docs = "deny"
 [[bench]]
 name = "synthetic"
 harness = false
+
+[[test]]
+name = "mode_3d"
+required-features = ["3d"]
 
 [[test]]
 name = "background"

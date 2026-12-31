@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- `encode --3d` makes smaller files for consoles that draw 3D graphics without texture
+  filters, like the Nintendo DS. Older versions of this program cannot decode them
+- `info` shows whether a file uses this mode
+
 ## 0.1.2
 
 No changes, only the version of the library.

@@ -66,7 +66,7 @@ impl State {
             config,
             cols,
             rows,
-            model: Model::new(config.level, config.format),
+            model: Model::new(&config),
             refs: vec![plane.clone(); config.level.references()],
             cur: plane.clone(),
             pred: plane.clone(),

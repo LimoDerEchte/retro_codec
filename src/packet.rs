@@ -2,13 +2,15 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use crate::{Level, PixelFormat};
+use crate::{Config, Level, PixelFormat};
 
 pub(crate) const REPEAT: u8 = 0;
 pub(crate) const INTER: u8 = 1;
 pub(crate) const KEY: u8 = 2;
 pub(crate) const SEQUENCE_MASK: u8 = 63;
 pub(crate) const VERSION: u8 = 2;
+/// Takes the place of the version in the 3D mode.
+pub(crate) const VERSION_3D: u8 = 3;
 pub(crate) const KEY_HEADER: usize = 8;
 pub(crate) const SHORT_HEADER: usize = 3;
 
@@ -27,23 +29,21 @@ pub fn is_keyframe(packet: &[u8]) -> bool {
     packet.first().is_some_and(|b| b >> 6 == KEY)
 }
 
-pub(crate) fn pack_settings(level: Level, format: PixelFormat) -> u8 {
-    let format = match format {
+pub(crate) fn pack_settings(config: &Config) -> u8 {
+    let version = if config.is_3d() { VERSION_3D } else { VERSION };
+    let format = match config.format {
         PixelFormat::Rgb555 => 0,
         PixelFormat::Rgb565 => 1,
     };
-    let level = match level {
+    let level = match config.level {
         Level::Fast => 0,
         Level::Default => 1,
         Level::Max => 2,
     };
-    VERSION << 3 | format << 2 | level
+    version << 3 | format << 2 | level
 }
 
-pub(crate) fn unpack_settings(byte: u8) -> Option<(Level, PixelFormat)> {
-    if byte >> 3 != VERSION {
-        return None;
-    }
+pub(crate) fn unpack_settings(byte: u8, width: usize, height: usize) -> Option<Config> {
     let format = match byte >> 2 & 1 {
         0 => PixelFormat::Rgb555,
         _ => PixelFormat::Rgb565,
@@ -54,7 +54,13 @@ pub(crate) fn unpack_settings(byte: u8) -> Option<(Level, PixelFormat)> {
         2 => Level::Max,
         _ => return None,
     };
-    Some((level, format))
+    let config = Config::new(width, height).level(level).format(format);
+    match byte >> 3 {
+        VERSION => Some(config),
+        #[cfg(feature = "3d")]
+        VERSION_3D => Some(config.enable_3d()),
+        _ => None,
+    }
 }
 
 const CRC: [u16; 256] = {

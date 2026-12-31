@@ -47,6 +47,8 @@ Options:
                          frames. For a video it replaces the time stamps
       --level <LEVEL>    fast, default or max. Slower levels make smaller files and
                          also need more time to decode [default: default]
+      --3d               Smaller files for consoles that draw 3D graphics without
+                         texture filters, like the Nintendo DS. Needs more time
       --format <FORMAT>  Stored pixels: rgb555, rgb565, or auto for the smallest
                          that keeps all colours [default: auto]
       --keyframes <N>    Frames between keyframes, 0 for only one at the start
@@ -132,6 +134,7 @@ pub struct Encode {
     pub format: Option<PixelFormat>,
     pub keyframes: u32,
     pub allow_loss: bool,
+    pub enable_3d: bool,
     pub gpu: bool,
     pub force: bool,
     pub quiet: bool,
@@ -223,7 +226,7 @@ fn encode(args: &[OsString]) -> Result<Command, Failure> {
         "--format",
         "--keyframes",
     ];
-    let flags = ["--allow-loss", "--gpu", "--force", "--quiet"];
+    let flags = ["--3d", "--allow-loss", "--gpu", "--force", "--quiet"];
     let o = match Options::read("encode", args, &values, &flags)? {
         Ok(options) => options,
         Err(print) => return Ok(print),
@@ -286,6 +289,7 @@ fn encode(args: &[OsString]) -> Result<Command, Failure> {
             .value("--keyframes", "a number of frames", |s| s.parse().ok())?
             .unwrap_or(120),
         allow_loss: o.flag("--allow-loss"),
+        enable_3d: o.flag("--3d"),
         gpu: o.flag("--gpu"),
         force: o.flag("--force"),
         quiet: o.flag("--quiet"),
@@ -538,13 +542,13 @@ mod tests {
         assert_eq!((o.input, o.output), ("a.mkv".into(), "b.rcv".into()));
         assert_eq!((o.raw, o.fps, o.format), (None, None, None));
         assert_eq!((o.level, o.keyframes), (Level::Default, 120));
-        assert!(!o.allow_loss && !o.gpu && !o.force && !o.quiet);
+        assert!(!o.enable_3d && !o.allow_loss && !o.gpu && !o.force && !o.quiet);
     }
 
     #[test]
     fn encode_all_options() {
         let line = "encode - --raw=bgra --size 240x160 --fps 59.7275 -f -q --allow-loss --gpu \
-                    --level max --format=rgb565 --keyframes 0 -- -out.rcv";
+                    --3d --level max --format=rgb565 --keyframes 0 -- -out.rcv";
         let Command::Encode(o) = run(line).unwrap() else {
             panic!()
         };
@@ -555,7 +559,7 @@ mod tests {
         assert_eq!(Some(raw.rate), Rate::new(23891, 400));
         assert_eq!((o.level, o.keyframes), (Level::Max, 0));
         assert_eq!(o.format, Some(PixelFormat::Rgb565));
-        assert!(o.allow_loss && o.gpu && o.force && o.quiet);
+        assert!(o.enable_3d && o.allow_loss && o.gpu && o.force && o.quiet);
     }
 
     #[test]

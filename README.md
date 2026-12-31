@@ -4,7 +4,8 @@ RetroCodec is a lossless video codec for the frames of retro game consoles. It
 stores the 16 bit pixels (RGB555 or RGB565) that such consoles produce, and reads and
 writes RGBA, XRGB8888 and [other colour formats](#pixel-formats) directly.
 
-- **Lossless**: every pixel comes back unchanged.
+- **Lossless for RGB555 and RGB565**: every such pixel comes back unchanged. Sources with
+  more colours are reduced to one of these formats first.
 - **No added latency**: one frame in, one packet out. There is no lookahead, no
   frame reordering and no buffering.
 - **Small and portable**: no dependencies by default, no unsafe code, `no_std`
@@ -20,7 +21,8 @@ network, and recording game sessions or replays.
 It is the wrong choice for
 
 - camera video, 3D rendered pictures, or pictures after a filter, scaler or blur.
-  They have to be reduced to 15 or 16 bit first and will be large.
+  They have to be reduced to 15 or 16 bit first and will be large. For 3D graphics
+  without such filters there is the [3D mode](#3d-mode).
 - more than 1024x1024 pixels.
 - bandwidth limits that must never be exceeded. The packet size depends on the
   picture, and there is no lossy fallback.
@@ -30,7 +32,7 @@ It is the wrong choice for
 
 ```toml
 [dependencies]
-retro_codec = "0.1"
+retro_codec = "0.2"
 ```
 
 ```rust
@@ -89,7 +91,7 @@ retrieve the results in the same order.
 
 ```toml
 [dependencies]
-retro_codec = { version = "0.1.2", features = ["async"] }
+retro_codec = { version = "0.2", features = ["async"] }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 ```
 
@@ -133,6 +135,73 @@ fn main() -> Result<(), Error> {
 - The feature needs `std` and the crate `tokio` with its features `rt` and `sync`. In
   WebAssembly tokio has no threads for this.
 
+## 3D mode
+
+The optional feature `3d` adds a mode for consoles that draw 3D graphics without texture
+filters, like the Nintendo DS. There, parts of the picture move, but hardly any block
+stays exactly the same. The mode also uses motions that are only almost right, and codes
+new colours better. It works with all levels, and like without it every RGB555 or RGB565
+pixel comes back unchanged.
+
+```toml
+[dependencies]
+retro_codec = { version = "0.2", features = ["3d"] }
+```
+
+```rust,ignore,standalone_crate
+use retro_codec::{Config, Decoder, Encoder, Level, PixelFormat};
+
+fn main() -> Result<(), retro_codec::Error> {
+    let config = Config::new(256, 192)
+        .format(PixelFormat::Rgb565)
+        .level(Level::Fast)
+        .enable_3d();
+    let mut encoder = Encoder::new(config)?;
+    let packet = encoder.encode(&[0; 256 * 192])?;
+    Decoder::new().decode(packet)?;
+    Ok(())
+}
+```
+
+- The decoder needs the feature too, but no setting. Without the feature it rejects the
+  keyframes with `Error::InvalidHeader`.
+- Without `enable_3d()` the packets are the same as without the feature.
+- Use one encoder per screen. The second screen often stands still and then needs almost
+  nothing.
+- `Level::Fast` is the best choice for streaming. In five of the six recordings below its
+  packets are smaller than those of `Level::Default` without the mode.
+- The Nintendo DS itself has 6 bits per colour channel. The reduction to RGB565 cuts off
+  the lowest bit of red and blue, so its pictures are not always stored exactly.
+
+One minute each of the 3D screen of Nintendo DS games, 256x192 pixels, 3600 frames,
+RGB565, a keyframe every 120 frames. Bytes per frame without and with the 3D mode. Parts
+of these recordings were used to develop the mode:
+
+| Recording | Fast | Default | Max |
+|---|---|---|---|
+| Adventure game, 3D | 4011, 2867 | 3368, 2504 | 2952, 2324 |
+| Action game, 3D | 7809, 5469 | 7254, 5184 | 6521, 4983 |
+| Racing game, 3D | 10396, 8297 | 9846, 7946 | 8901, 7702 |
+| Tactics game, 2D | 1661, 1328 | 1538, 1261 | 1300, 1190 |
+| Platform game, 2D with 3D figures | 1213, 1012 | 1065, 923 | 933, 858 |
+| Role-playing game, 3D seen from above | 665, 609 | 537, 502 | 454, 442 |
+
+Average and p99 time in ms per frame with the 3D mode, while a second measurement ran on
+another core:
+
+| Recording | Fast: encode | decode | Default: encode | decode | Max: encode | decode |
+|---|---|---|---|---|---|---|
+| Action game, 3D | 4.3, 16 | 3.4, 14 | 6.3, 22 | 5.3, 20 | 10, 37 | 9.3, 36 |
+| Racing game, 3D | 6.5, 18 | 4.9, 16 | 9.7, 24 | 7.8, 22 | 15, 37 | 13, 34 |
+| Platform game, 2D with 3D figures | 1.6, 7.2 | 0.8, 5.0 | 2.5, 12 | 1.4, 9.1 | 3.7, 19 | 2.2, 16 |
+
+**A frame at 60 frames per second has 16.7 ms.** Pictures in which everything changes can
+take longer on level Default. On level Fast they need about that time. Without the 3D
+mode, the p99 of level Fast was about 6 ms or less in these three recordings.
+
+The mode needs more memory: encoder and decoder together 10, 22 and 30 MB for Fast,
+Default and Max at 256x192 pixels, measured for the whole program.
+
 ## Command line tool
 
 The separate crate [retro_codec_cli](https://crates.io/crates/retro_codec_cli) installs
@@ -165,9 +234,10 @@ the encoder needs some 100 KB more.
 All times are for one core of a Ryzen 7 8845HS under Linux. The same measurement can
 differ by up to 20 % between two days, so compare only times from the same table.
 
-Sizes are those of version 0.1.1. The times were measured with 0.1.0. Both versions were
-then compared in turns with five recordings: 0.1.1 needs up to 8 % more time to encode on
-level Fast and up to 5 % on the others, and the same time to decode.
+Sizes are those of version 0.1.1, and 0.2.0 makes the same packets. The times were
+measured with 0.1.0. Versions 0.1.0 and 0.1.1 were then compared in turns with five
+recordings: 0.1.1 needs up to 8 % more time to encode on level Fast and up to 5 % on the
+others, and the same time to decode.
 
 ### Comparison with other codecs
 
@@ -255,8 +325,8 @@ programs.
 - A change of brightness is cheap, also while the picture scrolls, as long as each
   old colour becomes one new colour and the picture has no more than about 250 colours.
   Transparent layers over a moving background need large packets.
-- Games with noisy pictures, 3D graphics or video sequences were not measured and
-  will need more.
+- Games with noisy pictures or video sequences were not measured and will need more. For
+  3D graphics see [3D mode](#3d-mode).
 - Random noise takes slightly more than its bits: a frame with 240x160 pixels in
   RGB555 needs about 72 KB. It took 5, 7 and 28 ms to encode and 5, 7 and 32 ms to
   decode for Fast, Default and Max.
@@ -277,7 +347,7 @@ depends on the picture: random noise takes less than half the time, tiles gain n
 
 ```toml
 [dependencies]
-retro_codec = { version = "0.1", features = ["gpu"] }
+retro_codec = { version = "0.2", features = ["gpu"] }
 ```
 
 ```rust,ignore,standalone_crate

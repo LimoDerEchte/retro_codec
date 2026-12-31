@@ -83,6 +83,15 @@ pub struct Config {
     ///
     /// With 0 only the first frame and requested frames are keyframes.
     pub keyframe_interval: u32,
+    /// Uses the 3D mode. Only with the feature `3d`.
+    ///
+    /// It is made for consoles that draw 3D graphics without texture filters, like the
+    /// Nintendo DS. Packets are smaller there, and pixels still come back unchanged.
+    /// Encoding and decoding take longer. The decoder has to be built with the feature
+    /// `3d` too, otherwise it rejects the keyframes with
+    /// [`Error::InvalidHeader`](crate::Error::InvalidHeader).
+    #[cfg(feature = "3d")]
+    pub enable_3d: bool,
 }
 
 impl Config {
@@ -95,6 +104,8 @@ impl Config {
             level: Level::Default,
             format: PixelFormat::Rgb555,
             keyframe_interval: 120,
+            #[cfg(feature = "3d")]
+            enable_3d: false,
         }
     }
 
@@ -117,6 +128,22 @@ impl Config {
     pub const fn keyframe_interval(mut self, frames: u32) -> Self {
         self.keyframe_interval = frames;
         self
+    }
+
+    /// Switches the 3D mode on, see [`enable_3d`](Self#structfield.enable_3d). Only with
+    /// the feature `3d`.
+    #[cfg(feature = "3d")]
+    #[must_use]
+    pub const fn enable_3d(mut self) -> Self {
+        self.enable_3d = true;
+        self
+    }
+
+    pub(crate) const fn is_3d(&self) -> bool {
+        #[cfg(feature = "3d")]
+        return self.enable_3d;
+        #[cfg(not(feature = "3d"))]
+        false
     }
 
     pub(crate) fn validate(&self) -> Result<(), Error> {
