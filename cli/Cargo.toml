@@ -1,6 +1,6 @@
 [package]
 name = "retro_codec_cli"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Command line tool that stores retro game recordings losslessly with the video codec retro_codec"
@@ -28,4 +28,4 @@ doc = false
 gpu = ["retro_codec/gpu"]
 
 [dependencies]
-retro_codec = { version = "0.2.0", path = "..", features = ["3d"] }
+retro_codec = { version = "0.3.0", path = "..", features = ["3d"] }

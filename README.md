@@ -35,7 +35,7 @@ It is the wrong choice for
 
 ```toml
 [dependencies]
-retro_codec = "0.2"
+retro_codec = "0.3"
 ```
 
 ```rust
@@ -96,7 +96,7 @@ programs that use tokio anyway. Without the 3D mode a direct call is usually fas
 
 ```toml
 [dependencies]
-retro_codec = { version = "0.2", features = ["async"] }
+retro_codec = { version = "0.3", features = ["async"] }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 ```
 
@@ -150,7 +150,7 @@ pixel comes back unchanged.
 
 ```toml
 [dependencies]
-retro_codec = { version = "0.2", features = ["3d"] }
+retro_codec = { version = "0.3", features = ["3d"] }
 ```
 
 ```rust,ignore,standalone_crate
@@ -249,7 +249,7 @@ the encoder needs some 100 KB more.
 All times are for one core of a Ryzen 7 8845HS under Linux. The same measurement can
 differ by up to 20 % between two days, so compare only times from the same table.
 
-Sizes are those of version 0.1.1, and 0.2.0 makes the same packets. The times were
+Sizes are those of version 0.1.1, and 0.2.0 and 0.3.0 make the same packets. The times were
 measured with 0.1.0. Versions 0.1.0 and 0.1.1 were then compared in turns with five
 recordings: 0.1.1 needs up to 8 % more time to encode on level Fast and up to 5 % on the
 others, and the same time to decode.
@@ -362,7 +362,7 @@ depends on the picture: random noise takes less than half the time, tiles gain n
 
 ```toml
 [dependencies]
-retro_codec = { version = "0.2", features = ["gpu"] }
+retro_codec = { version = "0.3", features = ["gpu"] }
 ```
 
 ```rust,ignore,standalone_crate
