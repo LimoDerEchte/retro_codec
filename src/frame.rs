@@ -2,23 +2,23 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::decoder::DecoderPart;
 use crate::layout::Layout;
 use crate::motion::{Motion, same};
-use crate::plane::{Plane, Rect};
+use crate::plane::Rect;
 use crate::state::State;
-use crate::{Error, PixelFormat};
+use crate::{Config, Error, PixelFormat};
 use core::fmt;
 
 /// A decoded picture, borrowed from the [`Decoder`](crate::Decoder).
 #[derive(Clone, Copy)]
 pub struct Frame<'a> {
-    pub(crate) plane: &'a Plane,
-    pub(crate) format: PixelFormat,
-    pub(crate) state: &'a State,
-    pub(crate) change: Change,
+    config: &'a Config,
+    /// From top to bottom.
+    parts: &'a [DecoderPart],
 }
 
-/// What the last packet did to the picture.
+/// What the last packet did to a part of the picture.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Change {
     Nothing,
@@ -40,25 +40,33 @@ pub struct Area {
 }
 
 impl<'a> Frame<'a> {
+    pub(crate) fn new(config: &'a Config, parts: &'a [DecoderPart]) -> Self {
+        Self { config, parts }
+    }
+
     /// Width in pixels.
     pub fn width(&self) -> usize {
-        self.plane.w
+        self.config.width
     }
 
     /// Height in pixels.
     pub fn height(&self) -> usize {
-        self.plane.h
+        self.config.height
     }
 
     /// Layout of the pixels.
     pub fn format(&self) -> PixelFormat {
-        self.format
+        self.config.format
     }
 
     /// The rows from top to bottom, each [`width`](Self::width) pixels long.
     pub fn rows(&self) -> impl DoubleEndedIterator<Item = &'a [u16]> + ExactSizeIterator + use<'a> {
-        let plane = self.plane;
-        (0..plane.h).map(move |y| plane.row(y))
+        let parts = self.parts;
+        let border = parts[0].state.cur.h;
+        (0..self.config.height).map(move |y| {
+            let (part, y) = if y < border { (0, y) } else { (1, y - border) };
+            parts[part].state.refs[0].row(y)
+        })
     }
 
     /// Copies the picture to `dst`, where rows start every `stride` pixels.
@@ -95,7 +103,7 @@ impl<'a> Frame<'a> {
         let n = self.width() * layout.elements_per_pixel();
         check_buffer(dst.len(), n, self.height(), stride)?;
         for (dst, src) in dst.chunks_mut(stride).zip(self.rows()) {
-            layout.store(self.format, src, &mut dst[..n]);
+            layout.store(self.config.format, src, &mut dst[..n]);
         }
         Ok(())
     }
@@ -111,47 +119,56 @@ impl<'a> Frame<'a> {
     /// successful call of [`Decoder::decode`](crate::Decoder::decode). An application
     /// that does not show every picture has to collect the areas of all of them.
     pub fn changes(&self) -> impl Iterator<Item = Area> + use<'a> {
-        let (s, change) = (self.state, self.change);
+        let everything = self.parts[0].change == Change::Everything;
         let whole = Area {
             x: 0,
             y: 0,
             width: self.width(),
             height: self.height(),
         };
-        let blocks = if change == Change::Blocks {
-            s.cols * s.rows
-        } else {
-            0
-        };
-        let mut i = 0;
-        let runs = core::iter::from_fn(move || {
-            while i < blocks && !block_changed(s, i) {
-                i += 1;
-            }
-            if i >= blocks {
-                return None;
-            }
-            let first = s.rect(i % s.cols, i / s.cols);
-            let mut width = 0;
-            loop {
-                width += s.rect(i % s.cols, i / s.cols).w;
-                i += 1;
-                if i % s.cols == 0 || !block_changed(s, i) {
-                    break;
-                }
-            }
-            Some(Area {
-                x: first.x,
-                y: first.y,
-                width,
-                height: first.h,
+        let border = self.parts[0].state.cur.h;
+        let blocks = self.parts.iter().enumerate().flat_map(move |(i, part)| {
+            changed_blocks(part).map(move |area| Area {
+                y: area.y + i * border,
+                ..area
             })
         });
-        (change == Change::Everything)
-            .then_some(whole)
-            .into_iter()
-            .chain(runs)
+        everything.then_some(whole).into_iter().chain(blocks)
     }
+}
+
+/// The areas of a part whose blocks changed, relative to this part.
+fn changed_blocks(part: &DecoderPart) -> impl Iterator<Item = Area> + use<'_> {
+    let s = &part.state;
+    let blocks = if part.change == Change::Blocks {
+        s.cols * s.rows
+    } else {
+        0
+    };
+    let mut i = 0;
+    core::iter::from_fn(move || {
+        while i < blocks && !block_changed(s, i) {
+            i += 1;
+        }
+        if i >= blocks {
+            return None;
+        }
+        let first = s.rect(i % s.cols, i / s.cols);
+        let mut width = 0;
+        loop {
+            width += s.rect(i % s.cols, i / s.cols).w;
+            i += 1;
+            if i % s.cols == 0 || !block_changed(s, i) {
+                break;
+            }
+        }
+        Some(Area {
+            x: first.x,
+            y: first.y,
+            width,
+            height: first.h,
+        })
+    })
 }
 
 fn block_changed(s: &State, i: usize) -> bool {
@@ -166,7 +183,7 @@ impl fmt::Debug for Frame<'_> {
         f.debug_struct("Frame")
             .field("width", &self.width())
             .field("height", &self.height())
-            .field("format", &self.format)
+            .field("format", &self.format())
             .finish_non_exhaustive()
     }
 }

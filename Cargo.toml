@@ -14,6 +14,7 @@ include = [
     "/src/**/*.rs",
     "/src/*.wgsl",
     "/tests/**/*.rs",
+    "/tests/streams/*.bin",
     "/examples/*.rs",
     "/benches/*.rs",
     "/README.md",

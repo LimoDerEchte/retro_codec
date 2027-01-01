@@ -26,7 +26,7 @@ pub(crate) struct Mode {
     pub coded: bool,
 }
 
-/// Everything that encoder and decoder have to keep identical.
+/// Everything that encoder and decoder have to keep identical for one part of the picture.
 ///
 /// The `code_*` functions serve both sides: with an encoder the values are
 /// read from the state, with a decoder they are written to it.
@@ -52,8 +52,6 @@ pub(crate) struct State {
     ctx_entry: Vec<u32>,
     ctx_motion: Vec<u32>,
     ctx_map: Vec<u32>,
-    pub chain: u32,
-    pub sequence: u8,
 }
 
 impl State {
@@ -81,8 +79,6 @@ impl State {
             ctx_entry: vec![HALF; 32],
             ctx_motion: vec![HALF; 2048],
             ctx_map: vec![HALF; 480],
-            chain: 0,
-            sequence: 0,
         }
     }
 
@@ -100,7 +96,6 @@ impl State {
             r.px.fill(0);
         }
         self.last_coded.fill(false);
-        self.chain = 0;
     }
 
     pub fn rect(&self, bx: usize, by: usize) -> Rect {

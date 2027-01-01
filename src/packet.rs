@@ -9,8 +9,11 @@ pub(crate) const INTER: u8 = 1;
 pub(crate) const KEY: u8 = 2;
 pub(crate) const SEQUENCE_MASK: u8 = 63;
 pub(crate) const VERSION: u8 = 2;
-/// Takes the place of the version in the 3D mode.
-pub(crate) const VERSION_3D: u8 = 3;
+/// The 3D mode of 0.2, in which the picture is never divided. Only the decoder knows it.
+#[cfg(feature = "3d")]
+const VERSION_3D_WHOLE: u8 = 3;
+/// The 3D mode. The number of parts follows the header of a keyframe.
+const VERSION_3D: u8 = 4;
 pub(crate) const KEY_HEADER: usize = 8;
 pub(crate) const SHORT_HEADER: usize = 3;
 
@@ -43,7 +46,8 @@ pub(crate) fn pack_settings(config: &Config) -> u8 {
     version << 3 | format << 2 | level
 }
 
-pub(crate) fn unpack_settings(byte: u8, width: usize, height: usize) -> Option<Config> {
+/// Returns the settings and whether the number of parts follows the header.
+pub(crate) fn unpack_settings(byte: u8, width: usize, height: usize) -> Option<(Config, bool)> {
     let format = match byte >> 2 & 1 {
         0 => PixelFormat::Rgb555,
         _ => PixelFormat::Rgb565,
@@ -56,9 +60,11 @@ pub(crate) fn unpack_settings(byte: u8, width: usize, height: usize) -> Option<C
     };
     let config = Config::new(width, height).level(level).format(format);
     match byte >> 3 {
-        VERSION => Some(config),
+        VERSION => Some((config, false)),
         #[cfg(feature = "3d")]
-        VERSION_3D => Some(config.enable_3d()),
+        VERSION_3D_WHOLE => Some((config.enable_3d(), false)),
+        #[cfg(feature = "3d")]
+        VERSION_3D => Some((config.enable_3d(), true)),
         _ => None,
     }
 }

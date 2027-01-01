@@ -19,14 +19,14 @@ Numbers below are for one minute of a game, a keyframe every 120 frames, on one 
 Ryzen 7 8845HS. The 3D recordings are not in the repository: five Nintendo DS games (RGB565),
 three PS1 games and two racing games for the GBA (RGB555).
 
-## Plan for 0.3.0: two halves in the 3D mode
+## Two halves in the 3D mode (0.3.0)
 
-Not decided yet. Today one core codes all pixels one after the other. Nearly all the time of
-the 3D mode goes there, which is why decoding takes about as long as encoding. If the upper
+Built as keyframe version 4. Before, one core coded all pixels one after the other. Nearly all
+the time of the 3D mode goes there, which is why decoding takes about as long as encoding. If the upper
 and the lower half are coded independently, two threads can share the work.
 
-Estimated on 2027-01-01 with two separate encoders, each with its own half (`--crop`). The
-real thing can also predict across the border, so this should be the worst case for size.
+The estimate of 2027-01-01 with two separate encoders, each with its own half (`--crop`),
+which is exactly what was built afterwards. Nothing is predicted across the border.
 Four measurements ran at the same time, so the times are rough.
 
 | Recording, Fast, 3D mode | Bytes, whole | Bytes, halves | Encode p99, whole | slower half | Decode p99, whole | slower half |
@@ -49,12 +49,29 @@ The halves are smaller because each has its own list of 16 motions and its own s
   could help with four free cores.
 - `Encoder` and `Decoder` code the halves one after the other and write the same bytes.
   `AsyncEncoder` and `AsyncDecoder` use two threads.
-- Needs keyframe version 4. Version 3 packets have to stay readable.
-- Open: the real gain with the cost of handing over work (0.05 to 0.2 ms per frame today),
-  small pictures, packet loss, memory (two sets of tables), and whether the keyframe says
-  how many parts there are.
 
-Until then, a program can use two encoders with half the picture each.
+Measured with the finished code against 0.2.0 on 2027-01-01, every frame with both versions
+directly after one another, power-saver profile, handing over included:
+
+| `AsyncEncoder`, `AsyncDecoder` | Encode p99 | Decode p99 |
+|---|---|---|
+| Fast, five demanding PS1 and DS recordings | 61 to 69 % | 62 to 71 % |
+| Default, two of them | 61 and 65 % | 59 and 66 % |
+| Max, two of them | 58 and 62 % | 59 and 63 % |
+
+- `Encoder` and `Decoder` take 6 to 19 % longer on average than 0.2.0 in the 3D mode: two
+  sets of tables do not fit into the cache of one core. Without the 3D mode nothing changed.
+- Tables of half the size for each half bring that back to the time of 0.2.0, but packets
+  get 0.7 to 4 % larger, which is the whole gain of the halves. Only the history tables:
+  0.1 to 2.8 % larger, 4 to 12 % slower than 0.2.0. Only the colour counters: 0.5 to 2 %
+  larger, 5 to 12 % slower. Rejected.
+- Against 0.2.0 all eight PS1 and GBA recordings are 0.3 to 4.6 % smaller on all levels.
+  Of the six DS recordings, the racing and the action game are 2 to 3 % smaller. The tactics
+  game in 2D (2 to 3 %) and the role-playing game (1 to 2 %) are larger on all levels, the
+  adventure game only on Default and Max (1 and 2 %).
+- `std::thread::scope` instead of tokio's blocking threads: about the same time.
+- Each frame gives the second half to another thread only if at least 8 rows changed in both
+  halves, or if both payloads have at least 200 bytes.
 
 ## Findings
 

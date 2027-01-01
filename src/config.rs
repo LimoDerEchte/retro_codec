@@ -87,7 +87,8 @@ pub struct Config {
     ///
     /// It is made for consoles that draw 3D graphics without texture filters, like the
     /// Nintendo DS. Packets are smaller there, and pixels still come back unchanged.
-    /// Encoding and decoding take longer. The decoder has to be built with the feature
+    /// Encoding and decoding take longer. `AsyncEncoder` and `AsyncDecoder` from the feature
+    /// `async` do the upper and the lower half at the same time. The decoder has to be built with the feature
     /// `3d` too, otherwise it rejects the keyframes with
     /// [`Error::InvalidHeader`](crate::Error::InvalidHeader).
     #[cfg(feature = "3d")]

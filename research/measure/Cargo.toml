@@ -6,7 +6,8 @@ license = "MPL-2.0"
 publish = false
 
 [dependencies]
-retro_codec = { path = "../..", features = ["3d"] }
+retro_codec = { path = "../..", features = ["3d", "async"] }
+tokio = { version = "1.38", default-features = false, features = ["rt-multi-thread"] }
 
 [profile.release]
 debug = "line-tables-only"

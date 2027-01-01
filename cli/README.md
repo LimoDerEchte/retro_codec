@@ -79,7 +79,7 @@ A file name that begins with `-` needs `--` before it.
 - `--level fast|default|max`: all levels are lossless. Slower ones make smaller files
   that also need more time to decode.
 - `--3d`: smaller files for consoles that draw 3D graphics without texture filters, like
-  the Nintendo DS. Needs more time. Versions up to 0.1.2 cannot decode these files.
+  the Nintendo DS. Needs more time. Versions before 0.3 cannot decode these files.
 - `--raw <LAYOUT>`: raw frames without header or gaps as `rgb555le`, `rgb565le`,
   `rgb24`, `rgba` or `bgra`. `encode` also needs `--size` and `--fps`.
 - `--fps <RATE>`: `60`, `60000/1001` or `59.7275`, always taken exactly as written.

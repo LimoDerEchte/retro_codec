@@ -10,8 +10,8 @@ use crate::stored;
 use std::ffi::OsStr;
 use std::fmt::Write;
 
-/// Version number in the keyframes of the 3D mode.
-const VERSION_3D: u8 = 3;
+/// Version numbers in the keyframes of the 3D mode.
+const VERSIONS_3D: [u8; 2] = [3, 4];
 
 pub fn run(path: &OsStr) -> Result<u8, Failure> {
     let mut file = stored::open(path)?;
@@ -26,7 +26,9 @@ pub fn run(path: &OsStr) -> Result<u8, Failure> {
                 frames += 1;
                 if retro_codec::is_keyframe(packet) {
                     keyframes += 1;
-                    three_d |= packet.get(1).is_some_and(|b| b >> 3 == VERSION_3D);
+                    three_d |= packet
+                        .get(1)
+                        .is_some_and(|b| VERSIONS_3D.contains(&(b >> 3)));
                 }
                 largest = largest.max(packet.len());
             }

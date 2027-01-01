@@ -1,7 +1,8 @@
 # RetroCodec bitstream
 
 This document describes bitstream version 2 completely enough to write another
-decoder. It includes the optional [3D mode](#3d-mode), which has the version number 3. The encoder is free in its decisions, see [Encoder](#encoder).
+decoder. It includes the optional [3D mode](#3d-mode), which has the version numbers 3
+and 4. The encoder is free in its decisions, see [Encoder](#encoder).
 
 ## Contents
 
@@ -18,8 +19,9 @@ decoder. It includes the optional [3D mode](#3d-mode), which has the version num
 11. [Level Default](#level-default)
 12. [Level Max](#level-max)
 13. [3D mode](#3d-mode)
-14. [Encoder](#encoder)
-15. [Example](#example)
+14. [Divided pictures](#divided-pictures)
+15. [Encoder](#encoder)
+16. [Example](#example)
 
 ## Conventions
 
@@ -75,7 +77,7 @@ number. The sequence number grows by one with every packet of any type, modulo
 | Byte | Content |
 |---|---|
 | 0 | type and sequence number |
-| 1 | bits 3 to 7: version, 2, or 3 for the [3D mode](#3d-mode), otherwise reject; bit 2: pixel format, 0 = RGB555, 1 = RGB565; bits 0 and 1: level, 0 = Fast, 1 = Default, 2 = Max, 3 = reject |
+| 1 | bits 3 to 7: version, 2, or 3 and 4 for the [3D mode](#3d-mode), otherwise reject; bit 2: pixel format, 0 = RGB555, 1 = RGB565; bits 0 and 1: level, 0 = Fast, 1 = Default, 2 = Max, 3 = reject |
 | 2..4 | width, 1 to 1024 |
 | 4..6 | height, 1 to 1024 |
 | 6..8 | CRC |
@@ -644,9 +646,10 @@ for bit number i with its node:
 
 ## 3D mode
 
-A key packet with version 3 switches the 3D mode on, one with version 2 switches it
-off. A decoder without support for it rejects version 3. Everything is as described
-above, except for two differences:
+A key packet with version 3 or 4 switches the 3D mode on, one with version 2 switches it
+off. A decoder without support for it rejects both. Version 4 can also
+[divide the picture](#divided-pictures). Everything else is as described above, except for
+two differences:
 
 1. The history tables have four times as many slots: 2^17 on level Fast, 2^18 on
    levels Default and Max.
@@ -703,6 +706,46 @@ for bit number i:
 ```
 
 `stretch` and `squash` are those of [level Max](#logistic-functions).
+
+## Divided pictures
+
+Version 4 is the 3D mode of version 3 with a picture that consists of one or two parts,
+which can be coded at the same time. Repeat packets and all headers stay the same. The CRC
+and `chain` cover the whole packet, including the fields described here, so a packet is
+either valid with all its parts or not at all.
+
+The payload of a key packet with version 4 starts with one byte, the number of parts. It
+is 1, or 2 if the picture is more than 8 pixels high. Reject all other values. The number
+stays the same until the next key packet.
+
+With one part everything is as with version 3, after this byte.
+
+With two parts the upper one is `ceil(rows / 2) * 8` pixels high, with
+`rows = ceil(height / 8)` of the whole picture. The lower one has the rest. What follows
+in the payload of key and inter packets is:
+
+| Content |
+|---|
+| length `L` of the first payload in bytes |
+| first payload, `L` bytes, of the upper part |
+| second payload, all remaining bytes, of the lower part |
+
+`L` has one to four bytes with seven bits each, the lowest bits first. Bit 7 is set in
+every byte but the last. An encoder uses as few bytes as possible. A packet is damaged if
+the fourth byte has bit 7 set, or if fewer than `L` bytes are left.
+
+Each part is coded like a picture of its own with the full width and the height of the
+part. It has its own [state](#state), its own range decoder and its own counters, and its
+coordinates start at its upper left corner. Motions, neighbours and contexts never reach
+into the other part: pixels outside of the part count as outside of the picture.
+
+In an inter packet an empty payload means that this part did not change. Its state stays
+completely as it is, so nothing is inserted in `refs`. In a key packet an empty payload has
+no special meaning, its bytes read as 0 as usual.
+
+If one part is damaged, the whole picture is invalid until the next key packet.
+
+The encoder of this crate uses two parts from a height of 64 pixels.
 
 ## Encoder
 

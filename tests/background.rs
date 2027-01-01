@@ -270,3 +270,53 @@ fn the_end_does_not_wait_for_the_backlog() {
         assert!(start.elapsed() < Duration::from_secs(5));
     }
 }
+
+/// Both halves of a picture at the same time give the packets and pictures of the direct
+/// types, also if no thread is left for the second half.
+#[cfg(feature = "3d")]
+#[test]
+fn halves_at_the_same_time() {
+    const STREAMS: usize = 6;
+    let (w, h) = (96, 120);
+    for threads in [1, 2, 64] {
+        let runtime = Builder::new_multi_thread()
+            .max_blocking_threads(threads)
+            .enable_all()
+            .build()
+            .unwrap();
+        for level in LEVELS {
+            let config = Config::new(w, h)
+                .level(level)
+                .keyframe_interval(9)
+                .enable_3d();
+            let mut frames = game(w, h, 20, config.format, 7);
+            frames.extend(common::noise(w, h, 3, config.format, 7));
+            let streams: Vec<_> = (0..STREAMS)
+                .map(|_| {
+                    let d = AsyncDecoder::new(Decoder::new(), Packed16::Xrgb1555, runtime.handle());
+                    (encoder(config, &runtime), d)
+                })
+                .collect();
+            for f in &frames {
+                for (e, _) in &streams {
+                    e.submit(f).unwrap();
+                }
+            }
+            let mut direct = Encoder::new(config).unwrap();
+            let mut check = Decoder::new();
+            run(&runtime, async {
+                for f in &frames {
+                    let want = direct.encode(f).unwrap();
+                    let areas: Vec<_> = check.decode(want).unwrap().changes().collect();
+                    for (e, d) in &streams {
+                        let packet = e.next().await.unwrap();
+                        assert_eq!(packet, want);
+                        d.submit(packet).unwrap();
+                        let frame = d.next().await.unwrap().unwrap();
+                        assert!(frame.data == *f && frame.changes == areas);
+                    }
+                }
+            });
+        }
+    }
+}

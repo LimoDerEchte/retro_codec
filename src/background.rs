@@ -4,6 +4,7 @@
 
 use crate::frame::check_buffer;
 use crate::layout::Layout;
+use crate::split::Parts;
 use crate::{Area, Config, Decoder, Encoder, Error, PixelFormat};
 use alloc::collections::VecDeque;
 use alloc::sync::{Arc, Weak};
@@ -11,7 +12,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 use core::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use tokio::runtime::Handle;
 use tokio::sync::Notify;
 use tokio::task::AbortHandle;
@@ -191,8 +192,124 @@ impl<W: Work> Drop for Worker<W> {
     }
 }
 
+/// Lets another thread of the runtime do the second part of a picture.
+///
+/// This cannot block forever: the other thread is only waited for after it has started,
+/// and then it waits for nothing itself. If it has not started in time, this thread does
+/// both parts.
+struct Together {
+    runtime: Handle,
+    /// A task of an earlier picture has not started yet, so all threads are busy.
+    waiting: Arc<AtomicBool>,
+}
+
+enum Slot<T> {
+    Waiting(T),
+    Running,
+    Done(T),
+    Panicked,
+}
+
+struct Desk<T> {
+    slot: Mutex<Slot<T>>,
+    done: Condvar,
+}
+
+impl<T> Desk<T> {
+    fn swap(&self, new: Slot<T>) -> Slot<T> {
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        core::mem::replace(&mut slot, new)
+    }
+
+    /// Takes the part if nobody has started with it.
+    fn claim(&self) -> Option<T> {
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        match core::mem::replace(&mut *slot, Slot::Running) {
+            Slot::Waiting(part) => Some(part),
+            other => {
+                *slot = other;
+                None
+            }
+        }
+    }
+
+    fn wait(&self) -> T {
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            match core::mem::replace(&mut *slot, Slot::Running) {
+                Slot::Done(part) => return part,
+                Slot::Waiting(_) => unreachable!("only waits for a part that was claimed"),
+                Slot::Panicked => panic!("the thread with the second part panicked"),
+                Slot::Running => {
+                    slot = self.done.wait(slot).unwrap_or_else(PoisonError::into_inner);
+                }
+            }
+        }
+    }
+}
+
+/// Wakes the waiting thread, also after a panic.
+struct Report<'a, T> {
+    desk: &'a Desk<T>,
+    part: Option<T>,
+}
+
+impl<T> Drop for Report<'_, T> {
+    fn drop(&mut self) {
+        self.desk
+            .swap(self.part.take().map_or(Slot::Panicked, Slot::Done));
+        self.desk.done.notify_one();
+    }
+}
+
+impl Together {
+    fn new(runtime: &Handle) -> Self {
+        Self {
+            runtime: runtime.clone(),
+            waiting: Arc::new(AtomicBool::new(false)),
+        }
+    }
+}
+
+impl Parts for Together {
+    fn run<T: Send + 'static>(&self, parts: &mut Vec<T>, worth: bool, work: fn(&mut T)) {
+        let alone = !worth || parts.len() != 2 || self.waiting.swap(true, Ordering::Relaxed);
+        let second = if alone { None } else { parts.pop() };
+        let Some(second) = second else {
+            parts.iter_mut().for_each(work);
+            return;
+        };
+        let desk = Arc::new(Desk {
+            slot: Mutex::new(Slot::Waiting(second)),
+            done: Condvar::new(),
+        });
+        let (other, waiting) = (desk.clone(), self.waiting.clone());
+        self.runtime.spawn_blocking(move || {
+            waiting.store(false, Ordering::Relaxed);
+            if let Some(mut part) = other.claim() {
+                let mut report = Report {
+                    desk: &other,
+                    part: None,
+                };
+                work(&mut part);
+                report.part = Some(part);
+            }
+        });
+        parts.iter_mut().for_each(work);
+        let second = match desk.claim() {
+            Some(mut part) => {
+                work(&mut part);
+                part
+            }
+            None => desk.wait(),
+        };
+        parts.push(second);
+    }
+}
+
 struct Encoding {
     encoder: Encoder,
+    together: Together,
     key_wanted: Arc<AtomicBool>,
 }
 
@@ -205,10 +322,7 @@ impl Work for Encoding {
             self.encoder.request_keyframe();
         }
         // The size was checked before.
-        self.encoder
-            .encode(&frame)
-            .map(<[u8]>::to_vec)
-            .unwrap_or_default()
+        self.encoder.encode_by(&frame, &self.together).to_vec()
     }
 }
 
@@ -224,7 +338,8 @@ impl Work for Encoding {
 /// Dropping it discards the frames that are still waiting.
 ///
 /// The encoder runs on the threads that tokio has for blocking work, and only while
-/// there are frames. When the runtime is shut down, waiting frames and a frame that is
+/// there are frames. In the 3D mode it uses a second one for the lower half of a picture if
+/// that is worth it and a thread is free. When the runtime is shut down, waiting frames and a frame that is
 /// being encoded give no packet, and [`submit`](Self::submit) returns
 /// [`Error::Stopped`]. Finished packets can still be retrieved.
 ///
@@ -262,6 +377,7 @@ impl AsyncEncoder {
         let key_wanted = Arc::new(AtomicBool::new(false));
         let work = Encoding {
             encoder,
+            together: Together::new(runtime),
             key_wanted: key_wanted.clone(),
         };
         Self {
@@ -344,6 +460,7 @@ impl fmt::Debug for AsyncEncoder {
 
 struct Decoding<L> {
     decoder: Decoder,
+    together: Together,
     layout: L,
 }
 
@@ -352,7 +469,7 @@ impl<L: Layout> Work for Decoding<L> {
     type Output = Result<DecodedFrame<L::Element>, Error>;
 
     fn work(&mut self, packet: Vec<u8>) -> Self::Output {
-        let frame = self.decoder.decode(&packet)?;
+        let frame = self.decoder.decode_by(&packet, &self.together)?;
         let (width, height) = (frame.width(), frame.height());
         let stride = width * self.layout.elements_per_pixel();
         let mut data = vec![L::Element::default(); stride * height];
@@ -400,8 +517,13 @@ impl<L: Layout> AsyncDecoder<L> {
     /// Moves a decoder to the background of a runtime. Its pictures get the colour
     /// format `layout`.
     pub fn new(decoder: Decoder, layout: L, runtime: &Handle) -> Self {
+        let work = Decoding {
+            decoder,
+            together: Together::new(runtime),
+            layout,
+        };
         Self {
-            background: Background::new(Decoding { decoder, layout }, runtime),
+            background: Background::new(work, runtime),
         }
     }
 
@@ -473,5 +595,56 @@ mod tests {
         assert_eq!(results.unwrap(), [Some(1), Some(2), None]);
         assert_eq!(queue.submit(6), Err(Error::Stopped));
         assert_eq!(queue.lock().pending, 0);
+    }
+
+    fn count_up(part: &mut u32) {
+        assert!(*part != 7, "expected panic of this test");
+        *part += 1;
+    }
+
+    #[test]
+    fn two_parts_together() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let together = Together::new(runtime.handle());
+        for worth in [true, false] {
+            for mut parts in [vec![5], vec![5, 15]] {
+                for _ in 0..1000 {
+                    together.run(&mut parts, worth, |p| *p += 1);
+                }
+                assert!(parts == [1005] || parts == [1005, 1015]);
+            }
+        }
+    }
+
+    /// A task that never starts must not be waited for, and there is never more than one.
+    #[test]
+    fn busy_threads_are_not_waited_for() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        let (end, wait) = std::sync::mpsc::channel::<()>();
+        runtime.spawn_blocking(move || wait.recv());
+        let together = Together::new(runtime.handle());
+        let mut parts = vec![10, 20];
+        for _ in 0..100 {
+            together.run(&mut parts, true, count_up);
+        }
+        assert_eq!(parts, [110, 120]);
+        assert_eq!(Arc::strong_count(&together.waiting), 2);
+        drop(end);
+    }
+
+    #[test]
+    fn a_panic_in_either_part_arrives() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        for parts in [[7, 1], [1, 7]] {
+            for _ in 0..50 {
+                let together = Together::new(runtime.handle());
+                let mut parts = parts.to_vec();
+                let work = || together.run(&mut parts, true, count_up);
+                std::panic::catch_unwind(core::panic::AssertUnwindSafe(work)).unwrap_err();
+            }
+        }
     }
 }

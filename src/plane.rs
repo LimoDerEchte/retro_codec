@@ -46,6 +46,14 @@ impl Plane {
         &mut self.px[o..o + self.w]
     }
 
+    pub fn rows_mut(&mut self) -> impl Iterator<Item = &mut [u16]> {
+        let (w, h) = (self.w, self.h);
+        let rows = self.px.chunks_exact_mut(self.stride);
+        rows.skip(TOP_MARGIN)
+            .take(h)
+            .map(move |row| &mut row[SIDE_MARGIN..SIDE_MARGIN + w])
+    }
+
     /// Pixel at a position that is moved to the nearest one inside the picture.
     #[inline(always)]
     pub fn clamped(&self, x: i32, y: i32) -> u16 {

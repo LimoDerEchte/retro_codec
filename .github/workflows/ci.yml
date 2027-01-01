@@ -51,7 +51,7 @@ jobs:
       - run: rustup default stable
       - run: cargo test
       - run: cargo test --release
-      - run: cargo test --release --features async --lib --test background
+      - run: cargo test --release --features async,3d --lib --test background
       - run: cargo test --release --features 3d
       - run: cargo check --lib --features gpu
 

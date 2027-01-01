@@ -29,10 +29,11 @@ Both have the same version and are published together.
 | Path | Content |
 |---|---|
 | `src/encoder.rs`, `src/decoder.rs` | One packet per frame |
+| `src/part.rs`, `src/split.rs` | Encoder of one part, and the division of the picture into parts |
 | `src/state.rs` | What both sides share: references, block modes, coding of maps and pixels |
 | `src/search.rs`, `src/near.rs`, `src/gpu.rs` | Motion search: exact, almost exact (3D mode), on the graphics card |
 | `src/model/` | Pixel models of the levels, `texture.rs` is that of the 3D mode |
-| `src/background.rs` | `AsyncEncoder` and `AsyncDecoder` |
+| `src/background.rs` | `AsyncEncoder` and `AsyncDecoder`, two threads for two parts |
 | `FORMAT.md`, `cli/CONTAINER.md` | Bitstream and file format |
 | `recordings/` | Eight lossless 2D recordings |
 | `research/` | Findings, rejected ideas, plans, measuring and recording tools |

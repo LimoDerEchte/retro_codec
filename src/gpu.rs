@@ -97,6 +97,8 @@ pub enum Policy {
     ///
     /// The limit comes from one integrated graphics card. Usual console
     /// pictures are far below it.
+    /// In the 3D mode the upper and the lower half are searched separately, and the
+    /// limit counts for each of them.
     #[default]
     Auto,
     /// For every motion search.

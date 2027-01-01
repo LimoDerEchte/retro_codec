@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- Files made with `--3d` have a new version of the 3D mode. Older versions of this program
+  cannot decode them, but this one still decodes the old files. Other files did not change
+
 ## 0.2.0
 
 - `encode --3d` makes smaller files for consoles that draw 3D graphics without texture

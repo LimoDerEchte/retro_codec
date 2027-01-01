@@ -51,9 +51,10 @@
 //!   retro consoles. Needs `std`, the crate `wgpu` and Rust 1.87.
 //! - `3d`: adds `Config::enable_3d`, a mode for consoles that draw 3D graphics without
 //!   texture filters, like the Nintendo DS. Encoder and decoder both need the feature.
-//!   It adds no dependencies.
+//!   It adds no dependencies. Best used together with `async`.
 //! - `async`: adds `AsyncEncoder` and `AsyncDecoder`, which work in the background of a
-//!   tokio runtime. Needs `std` and the crate `tokio`.
+//!   tokio runtime. With the 3D mode they use two threads for one picture. Needs `std` and
+//!   the crate `tokio`.
 #![no_std]
 #![forbid(unsafe_code)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -78,9 +79,11 @@ mod motion;
 #[cfg(feature = "3d")]
 mod near;
 mod packet;
+mod part;
 mod plane;
 mod range;
 mod search;
+mod split;
 mod state;
 
 #[cfg(feature = "async")]

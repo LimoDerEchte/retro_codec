@@ -4,6 +4,9 @@ RetroCodec is a lossless video codec for the frames of retro game consoles. It
 stores the 16 bit pixels (RGB555 or RGB565) that such consoles produce, and reads and
 writes RGBA, XRGB8888 and [other colour formats](#pixel-formats) directly.
 
+On crates.io: the library [retro_codec](https://crates.io/crates/retro_codec) and the
+command line tool [retro_codec_cli](https://crates.io/crates/retro_codec_cli).
+
 - **Lossless for RGB555 and RGB565**: every such pixel comes back unchanged. Sources with
   more colours are reduced to one of these formats first.
 - **No added latency**: one frame in, one packet out. There is no lookahead, no
@@ -87,7 +90,9 @@ if all of them get every packet; request a keyframe when one joins.
 
 With the optional feature `async`, `AsyncEncoder` and `AsyncDecoder` do the work on
 threads of a [tokio](https://tokio.rs) runtime. You submit frames or packets, and
-retrieve the results in the same order.
+retrieve the results in the same order. **This is the recommended way for the
+[3D mode](#3d-mode)**, where they do both halves of a picture at the same time, and for
+programs that use tokio anyway. Without the 3D mode a direct call is usually fast enough.
 
 ```toml
 [dependencies]
@@ -166,6 +171,14 @@ fn main() -> Result<(), retro_codec::Error> {
 - The decoder needs the feature too, but no setting. Without the feature it rejects the
   keyframes with `Error::InvalidHeader`.
 - Without `enable_3d()` the packets are the same as without the feature.
+- **Use `AsyncEncoder` and `AsyncDecoder`** from the feature `async` if time matters. From
+  a height of 64 pixels the upper and the lower half are coded independently, and these two
+  do them on two threads. `Encoder` and `Decoder` write and read the same packets, one half
+  after the other.
+- The packets have a new version since 0.3. This version still decodes those of 0.2, but
+  0.2 cannot decode these. Update the receiving side first, or both together.
+- Use the mode only for 3D graphics. Recordings of eight 2D games were between 4 % smaller
+  and 18 % larger than with the 3D mode of 0.2, because the halves do not share anything.
 - Use one encoder per screen. The second screen often stands still and then needs almost
   nothing.
 - `Level::Fast` is the best choice for streaming. In five of the six recordings below its
@@ -179,28 +192,30 @@ of these recordings were used to develop the mode:
 
 | Recording | Fast | Default | Max |
 |---|---|---|---|
-| Adventure game, 3D | 4011, 2867 | 3368, 2504 | 2952, 2324 |
-| Action game, 3D | 7809, 5469 | 7254, 5184 | 6521, 4983 |
-| Racing game, 3D | 10396, 8297 | 9846, 7946 | 8901, 7702 |
-| Tactics game, 2D | 1661, 1328 | 1538, 1261 | 1300, 1190 |
-| Platform game, 2D with 3D figures | 1213, 1012 | 1065, 923 | 933, 858 |
-| Role-playing game, 3D seen from above | 665, 609 | 537, 502 | 454, 442 |
+| Adventure game, 3D | 4011, 2816 | 3368, 2527 | 2952, 2360 |
+| Action game, 3D | 7809, 5301 | 7254, 5061 | 6521, 4874 |
+| Racing game, 3D | 10396, 8059 | 9846, 7746 | 8901, 7515 |
+| Tactics game, 2D | 1661, 1351 | 1538, 1297 | 1300, 1229 |
+| Platform game, 2D with 3D figures | 1213, 1004 | 1065, 920 | 933, 857 |
+| Role-playing game, 3D seen from above | 665, 616 | 537, 513 | 454, 452 |
 
-Average and p99 time in ms per frame with the 3D mode, while a second measurement ran on
-another core:
+Average and p99 time in ms per frame with the 3D mode, `AsyncEncoder` and `AsyncDecoder`, on
+a laptop with a Ryzen 7 8845HS that saved power. `Encoder` and `Decoder` take 1.5
+to 1.8 times as long:
 
 | Recording | Fast: encode | decode | Default: encode | decode | Max: encode | decode |
 |---|---|---|---|---|---|---|
-| Action game, 3D | 4.3, 16 | 3.4, 14 | 6.3, 22 | 5.3, 20 | 10, 37 | 9.3, 36 |
-| Racing game, 3D | 6.5, 18 | 4.9, 16 | 9.7, 24 | 7.8, 22 | 15, 37 | 13, 34 |
-| Platform game, 2D with 3D figures | 1.6, 7.2 | 0.8, 5.0 | 2.5, 12 | 1.4, 9.1 | 3.7, 19 | 2.2, 16 |
+| Action game, 3D | 2.8, 11 | 2.4, 10 | 3.8, 13 | 3.4, 13 | 6.8, 24 | 6.1, 23 |
+| Racing game, 3D | 4.4, 11 | 3.5, 9.9 | 6.4, 16 | 5.5, 15 | 11, 26 | 9.6, 24 |
+| Platform game, 2D with 3D figures | 1.6, 6.5 | 0.9, 5.4 | 2.4, 9.1 | 1.5, 8.4 | 3.5, 14 | 2.4, 14 |
 
 **A frame at 60 frames per second has 16.7 ms.** Pictures in which everything changes can
-take longer on level Default. On level Fast they need about that time. Without the 3D
-mode, the p99 of level Fast was about 6 ms or less in these three recordings.
+take longer on levels Default and Max, and with `Encoder` and `Decoder` also on level Fast.
+Pictures larger than these can take longer on every level. Without the 3D mode, the p99 of level Fast was about 6 ms or less in these three recordings.
 
-The mode needs more memory: encoder and decoder together 10, 22 and 30 MB for Fast,
-Default and Max at 256x192 pixels, measured for the whole program.
+The mode needs more memory, because each half has its own tables: 7, 18 and 25 MB for the
+encoder and 6, 17 and 24 MB for the decoder on levels Fast, Default and Max at 256x192
+pixels.
 
 ## Command line tool
 
@@ -481,7 +496,9 @@ What the application has to do:
 - **Handle a lost request or feedback channel.** Without a way back, use a
   `keyframe_interval` that fits the acceptable freeze time.
 - **Encrypt or sign if needed.** The checksum finds transmission errors, not
-  manipulation. Hostile packets can produce wrong pictures, but no panics. Memory is bounded by the picture size: 43 MB for 1024x1024 on level Max.
+  manipulation. Hostile packets can produce wrong pictures, but no panics. Memory is
+  bounded by the picture size: 43 MB for 1024x1024 on level Max, or 62 MB with the 3D
+  mode, and a copy of the packet while it is decoded.
   `Decoder::with_max_size` sets a lower limit.
 
 After `Error::Corrupt` the decoder needs a keyframe. After other errors it still

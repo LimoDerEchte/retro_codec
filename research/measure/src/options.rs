@@ -16,6 +16,7 @@ const USAGE: &str = "usage: measure [options] FILE...
   --frames N                  stop after N frames
   --threads N                 measurements at the same time (default: all cores)
   --alone                     one measurement at a time, for times worth quoting
+  --async                     use the types that work in the background of tokio
   --write FILE                store the sizes in FILE
   --check FILE                compare the sizes with FILE, fail if one differs";
 
@@ -29,6 +30,7 @@ pub struct Options {
     crop: Option<[usize; 4]>,
     keyframes: u32,
     frames: usize,
+    background: bool,
     files: Vec<PathBuf>,
 }
 
@@ -44,11 +46,16 @@ impl Options {
             crop: None,
             keyframes: 120,
             frames: usize::MAX,
+            background: false,
             files: Vec::new(),
         };
         while let Some(arg) = args.next() {
             if arg == "--alone" {
                 o.threads = 1;
+                continue;
+            }
+            if arg == "--async" {
+                o.background = true;
                 continue;
             }
             if !arg.starts_with("--") {
@@ -102,6 +109,7 @@ impl Options {
                         crop: self.crop,
                         keyframes: self.keyframes,
                         frames: self.frames,
+                        background: self.background,
                     });
                 }
             }
