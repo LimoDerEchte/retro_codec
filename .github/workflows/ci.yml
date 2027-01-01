@@ -4,6 +4,10 @@ on:
   push:
     branches: [main, master]
   pull_request:
+  # Cargo.lock is not in the repository, so this notices new versions of Rust and of the
+  # dependencies that break something.
+  schedule:
+    - cron: "17 5 * * 1"
   workflow_dispatch:
   workflow_call:
 
@@ -111,6 +115,23 @@ jobs:
       - name: Compile and run all examples, also those in the README that need features
         run: cargo test --release --all-features --doc -- --include-ignored
 
+  sizes:
+    name: Packet sizes of the recordings
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MANIFEST: research/measure/Cargo.toml
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        timeout-minutes: 5
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - run: cargo fmt --manifest-path "$MANIFEST" --check
+      - run: cargo clippy --release --manifest-path "$MANIFEST" -- -D warnings
+      - run: cargo run --release --manifest-path "$MANIFEST" -- --check research/sizes.txt recordings/*.mkv
+
   identical-packets:
     name: Test (${{ matrix.target }})
     runs-on: ubuntu-latest
@@ -209,7 +230,7 @@ jobs:
             for file in README.md LICENSE CHANGELOG.md; do
               grep -qx "$file" files.txt
             done
-            if grep -E '^(cli|recordings|target|\.github)/' files.txt; then
+            if grep -E '^(cli|recordings|research|scripts|target|\.claude|\.github)/|^CLAUDE\.md$' files.txt; then
               echo "::error::The package $package contains other files."
               exit 1
             fi

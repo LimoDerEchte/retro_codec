@@ -1,0 +1,15 @@
+[package]
+name = "measure"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[dependencies]
+retro_codec = { path = "../..", features = ["3d"] }
+
+[profile.release]
+debug = "line-tables-only"
+
+# Not a member of the main workspace, so it never gets into the packages.
+[workspace]

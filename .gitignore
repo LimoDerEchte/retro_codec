@@ -1,2 +1,6 @@
 /target
 /Cargo.lock
+/research/measure/target
+/research/measure/Cargo.lock
+__pycache__
+/.claude/settings.local.json
